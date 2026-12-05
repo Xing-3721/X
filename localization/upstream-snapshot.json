@@ -1,0 +1,26 @@
+{
+  "code-review": {
+    "description_raw": "description: \"Review the changes since a fixed point (commit, branch, tag, or merge-base) along two axes: Standards (does the code follow this repo's documented coding standards?) and Spec (does the code match what the originating issue/spec asked for?). Runs both reviews in parallel sub-agents and reports them side by side. Use when the user wants to review a branch, a PR, work-in-progress changes, or asks to \\\"review since X\\\".\"\n",
+    "generated_description_sha": "8b22657054800c13",
+    "generated_openai_sha": "25d1a7aefeb40e81",
+    "name": "code-review",
+    "openai_raw": "interface:\n  display_name: \"Code Review\"\n  short_description: \"Review a diff on standards and spec\"\n",
+    "source_sha256": "fa8dbe24364e5ddc"
+  },
+  "nature-figure": {
+    "description_raw": "description: >-\n  Create, revise, audit, and export manuscript scientific figures in Python or R.\n  Use for 论文配图、科研绘图、多面板图 and submission-ready plots, or explicitly\n  requested AI-generated graphical abstracts and mechanism schematics. Not for\n  interactive dashboards, data cleaning, or statistics-only analysis.\n",
+    "generated_description_sha": "47407a7ee5d58c58",
+    "generated_openai_sha": "185fc2f7019378a7",
+    "name": "nature-figure",
+    "openai_raw": "interface:\n  display_name: \"Nature Figure\"\n  short_description: \"Create and audit submission-ready scientific figures\"\n  default_prompt: \"Use $nature-figure to create and audit a submission-ready scientific figure from these data.\"\n",
+    "source_sha256": "fb2af838b92a382f"
+  },
+  "ppt-master": {
+    "description_raw": "description: >\n  AI-driven presentation workflow for generating editable PPTX decks and slides,\n  reconstructing page visuals, creating reusable Brand/Style/Layout/Deck\n  workspaces, filling native PPTX templates, and enhancing finished PPTX files.\n  Use when the user asks to create, generate, reconstruct, regenerate, beautify,\n  redesign, template, fill, or enhance a presentation, PPT, PPTX, slide deck, or\n  courseware — including adding narration or animation to one — requests a\n  presentation-authored narrated/self-running video, or mentions ppt-master.\n",
+    "generated_description_sha": "8aa29400f23311a3",
+    "generated_openai_sha": "8d3821e8747f8c4e",
+    "name": "ppt-master",
+    "openai_raw": null,
+    "source_sha256": "26088759fd80d91e"
+  }
+}

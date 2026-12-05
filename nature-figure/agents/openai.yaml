@@ -1,4 +1,4 @@
 interface:
-  display_name: "Nature Figure"
-  short_description: "Create and audit submission-ready scientific figures"
+  display_name: "Nature 科研配图"
+  short_description: "绘制、修改、审查并导出投稿级科研图表"
   default_prompt: "Use $nature-figure to create and audit a submission-ready scientific figure from these data."

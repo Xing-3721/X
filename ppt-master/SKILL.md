@@ -1,13 +1,6 @@
 ---
 name: ppt-master
-description: >
-  AI-driven presentation workflow for generating editable PPTX decks and slides,
-  reconstructing page visuals, creating reusable Brand/Style/Layout/Deck
-  workspaces, filling native PPTX templates, and enhancing finished PPTX files.
-  Use when the user asks to create, generate, reconstruct, regenerate, beautify,
-  redesign, template, fill, or enhance a presentation, PPT, PPTX, slide deck, or
-  courseware — including adding narration or animation to one — requests a
-  presentation-authored narrated/self-running video, or mentions ppt-master.
+description: "AI 演示文稿工作流：生成可编辑的 PPTX、还原页面视觉、创建可复用的品牌/风格/版式工作区、填充原生 PPTX 模板、美化或增强已有 PPT。用于做 PPT、幻灯片、课件、演示文稿。 AI-driven presentation workflow for generating editable PPTX decks and slides, reconstructing page visuals, creating reusable Brand/Style/Layout/Deck workspaces, filling native PPTX templates, and enhancing finished PPTX files. Use when the user asks to create, generate, reconstruct, regenerate, beautify, redesign, template, fill, or enhance a presentation, PPT, PPTX, slide deck, or courseware — including adding narration or animation to one — requests a presentation-authored narrated/self-running video, or mentions ppt-master."
 metadata:
   version: "6.10.1"
   copyright: "Copyright (c) 2025-2026 Hugo He"

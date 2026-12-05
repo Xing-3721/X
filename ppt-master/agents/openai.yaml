@@ -1,0 +1,3 @@
+interface:
+  display_name: "PPT Master 演示文稿"
+  short_description: "生成、重建与美化可编辑的 PPTX 演示文稿"
