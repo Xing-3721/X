@@ -10,6 +10,17 @@ on:
         description: 'Optional: sync only a specific source id from upstream-sources.json (leave empty for all)'
         required: false
         default: ''
+      localize_only:
+        description: 'Skip upstream sync and only re-apply localization/zh-CN.yml'
+        type: boolean
+        required: false
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - 'localization/zh-CN.yml'
+      - 'scripts/localize_skills.py'
+      - 'tests/test_localize_skills.py'
 
 permissions:
   contents: write
@@ -32,7 +43,14 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Install localization dependencies
+        run: python3 -m pip install --disable-pip-version-check "PyYAML==6.*"
+
+      - name: Test localization script
+        run: python3 -m unittest discover -s tests -v
+
       - name: Sync upstream skill repositories
+        if: github.event_name != 'push' && inputs.localize_only != true
         run: |
           if [ -n "${{ inputs.source_id }}" ]; then
             python3 scripts/sync_upstreams.py --source "${{ inputs.source_id }}"
@@ -40,15 +58,39 @@ jobs:
             python3 scripts/sync_upstreams.py
           fi
 
+      - name: Stage sync result
+        run: git add -A
+
+      - name: Apply zh-CN localization
+        run: python3 scripts/localize_skills.py --config localization/zh-CN.yml
+
+      - name: Guard - localization may only touch allowed files
+        run: |
+          bad=$(git diff --name-only | grep -vE '(^|/)SKILL\.md$|(^|/)agents/openai\.yaml$|^localization/upstream-snapshot\.json$' || true)
+          new=$(git ls-files --others --exclude-standard | grep -vE '(^|/)agents/openai\.yaml$|^localization/upstream-snapshot\.json$' || true)
+          if [ -n "$bad$new" ]; then
+            echo "::error::Localization changed files outside the allowlist:"
+            printf '%s\n' $bad $new
+            exit 1
+          fi
+
+      - name: Idempotency check
+        run: python3 scripts/localize_skills.py --config localization/zh-CN.yml --check
+
       - name: Commit and push updated skills
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           if git diff --cached --quiet; then
-            echo "No upstream changes detected."
+            echo "No upstream or localization changes detected."
             exit 0
           fi
-          DATE=$(date -u +"%Y-%m-%d")
-          git commit -m "chore: sync upstream skills (${DATE})"
-          git push
+          if [ "${{ github.event_name }}" = "push" ] || [ "${{ inputs.localize_only }}" = "true" ]; then
+            git commit -m "chore(l10n): apply zh-CN skill localization"
+          else
+            DATE=$(date -u +"%Y-%m-%d")
+            git commit -m "chore: sync upstream skills (${DATE})"
+          fi
+          git pull --rebase origin "${GITHUB_REF_NAME}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"

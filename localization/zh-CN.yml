@@ -1,0 +1,53 @@
+# zh-CN localization overlay for skills in this repository.
+#
+# Applied by scripts/localize_skills.py after every upstream sync, and whenever
+# this file is pushed to main. Only these fields are ever modified:
+#   SKILL.md            -> frontmatter `description`
+#   agents/openai.yaml  -> interface.display_name / short_description / default_prompt
+# Skill IDs (`name`), directory names, body text, scripts and other metadata
+# are never touched. Remove an entry to restore the upstream text.
+#
+# Entry keys (key of each entry = skill directory relative to repo root):
+#   name               required-ish sanity check: must equal frontmatter `name`
+#   description_mode   prepend | append | replace | keep   (default: defaults.description_mode)
+#   description_zh     Chinese description (required unless mode is keep)
+#   display_name       Codex display name
+#   short_description  Codex short description
+#   default_prompt     optional; must contain $<name>
+#   create_openai_yaml create agents/openai.yaml when upstream has none
+#   reviewed_sha256    optional; upstream description hash the translation was
+#                      written against (see localization/upstream-snapshot.json
+#                      `source_sha256`). A warning is emitted when upstream changes.
+
+version: 1
+
+defaults:
+  # prepend keeps the original English text so English trigger words still match.
+  description_mode: prepend
+  separator: " "
+
+limits:
+  description: 1024
+  display_name: 64
+  short_description: 120
+
+skills:
+  code-review:
+    name: code-review
+    description_zh: "代码审查：从指定的提交、分支、标签或 merge-base 起，按编码规范与需求规格两条线并行审查改动，并排输出结论。用于审查分支、PR、未提交的改动。"
+    display_name: "代码审查"
+    short_description: "按编码规范与需求规格双轴审查代码改动"
+
+  nature-figure:
+    name: nature-figure
+    # Upstream description already contains Chinese trigger words; leave it as is.
+    description_mode: keep
+    display_name: "Nature 科研配图"
+    short_description: "绘制、修改、审查并导出投稿级科研图表"
+
+  ppt-master:
+    name: ppt-master
+    description_zh: "AI 演示文稿工作流：生成可编辑的 PPTX、还原页面视觉、创建可复用的品牌/风格/版式工作区、填充原生 PPTX 模板、美化或增强已有 PPT。用于做 PPT、幻灯片、课件、演示文稿。"
+    display_name: "PPT Master 演示文稿"
+    short_description: "生成、重建与美化可编辑的 PPTX 演示文稿"
+    create_openai_yaml: true
