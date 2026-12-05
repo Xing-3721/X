@@ -6,18 +6,6 @@
 #   agents/openai.yaml  -> interface.display_name / short_description / default_prompt
 # Skill IDs (`name`), directory names, body text, scripts and other metadata
 # are never touched. Remove an entry to restore the upstream text.
-#
-# Entry keys (key of each entry = skill directory relative to repo root):
-#   name               required-ish sanity check: must equal frontmatter `name`
-#   description_mode   prepend | append | replace | keep   (default: defaults.description_mode)
-#   description_zh     Chinese description (required unless mode is keep)
-#   display_name       Codex display name
-#   short_description  Codex short description
-#   default_prompt     optional; must contain $<name>
-#   create_openai_yaml create agents/openai.yaml when upstream has none
-#   reviewed_sha256    optional; upstream description hash the translation was
-#                      written against (see localization/upstream-snapshot.json
-#                      `source_sha256`). A warning is emitted when upstream changes.
 
 version: 1
 
@@ -32,18 +20,241 @@ limits:
   short_description: 120
 
 skills:
+  anti-defensive-writing:
+    name: anti-defensive-writing
+    description_mode: keep
+    display_name: "反防御性学术写作"
+    short_description: "去除论文防御性措辞，建立有说服力的学术叙事"
+    create_openai_yaml: true
+
+  brainstorming:
+    name: brainstorming
+    description_zh: "方案头脑风暴与设计规划：编码前先探索问题空间、生成多套可行方案、权衡利弊与风险，并给出明确推荐路径。"
+    display_name: "方案头脑风暴"
+    short_description: "编码前探索问题空间、对比多方案并给出推荐路径"
+    create_openai_yaml: true
+
+  chinese-report-skill:
+    name: chinese-report-skill
+    description_mode: keep
+    display_name: "中文科技报告写作"
+    short_description: "撰写、润色与优化符合规范的中文科技/科研报告"
+    create_openai_yaml: true
+
   code-review:
     name: code-review
     description_zh: "代码审查：从指定的提交、分支、标签或 merge-base 起，按编码规范与需求规格两条线并行审查改动，并排输出结论。用于审查分支、PR、未提交的改动。"
     display_name: "代码审查"
     short_description: "按编码规范与需求规格双轴审查代码改动"
 
+  comsol-multiphysics:
+    name: comsol-multiphysics
+    description_zh: "COMSOL 多物理场仿真自动化：连接本地或远程 COMSOL、探测安装环境、运行 comsolbatch/comsolcompile、Java API 与 Python mph 自动化及故障排查。"
+    display_name: "COMSOL 多物理场仿真"
+    short_description: "通过 CLI、Java API 与 Python mph 自动化控制 COMSOL"
+
+  data-visualization:
+    name: data-visualization
+    description_zh: "Python 数据可视化指南：使用 matplotlib、seaborn、plotly 选择合适图表类型，制作高质量科研/分析图表并兼顾配色与可读性。"
+    display_name: "Python 数据可视化"
+    short_description: "使用 matplotlib、seaborn、plotly 设计高质量数据图表"
+    create_openai_yaml: true
+
+  diagnosing-bugs:
+    name: diagnosing-bugs
+    description_zh: "疑难 Bug 与性能回退诊断循环：先建立可复现反馈闭环，再系统定位并验证修复。用于诊断报错、异常或变慢问题。"
+    display_name: "疑难 Bug 诊断"
+    short_description: "系统化诊断疑难 Bug 与性能回退问题"
+
+  find-skills:
+    name: find-skills
+    description_zh: "技能发现与安装助手：当询问如何完成某类任务、寻找或安装可用 Agent Skill 时，检索并推荐合适技能。"
+    display_name: "查找与安装技能"
+    short_description: "帮助检索、发现并安装适用的 Agent Skills"
+    create_openai_yaml: true
+
+  frontend-design:
+    name: frontend-design
+    description_zh: "前端界面视觉设计指导：新建或改版 UI 时提供独特的审美方向、字体排版与高质感设计方案，避免千篇一律的模板风。"
+    display_name: "前端界面设计"
+    short_description: "打造高质感、去模板化的前端 UI 视觉与排版设计"
+    create_openai_yaml: true
+
+  handoff:
+    name: handoff
+    description_zh: "会话交接文档生成：将当前对话上下文、进度与关键决策压缩整理为交接文档，便于下一个 Agent 无缝接手。"
+    display_name: "会话交接整理"
+    short_description: "将当前会话状态整理为可供接手的交接文档"
+
+  humanizer:
+    name: humanizer
+    description_zh: "英文去 AI 味润色：在不改变原意与事实的前提下，消除 AI 写作痕迹（夸大表述、套话、排比、破折号堆砌等），让英文更自然像真人写作。"
+    display_name: "英文去 AI 味润色"
+    short_description: "消除英文文本中的 AI 写作痕迹，保持原意自然流畅"
+
+  humanizer-zh:
+    name: humanizer-zh
+    description_mode: keep
+    display_name: "中文去 AI 味润色"
+    short_description: "消除中文文章中的空话、重复与模板化 AI 表达"
+    create_openai_yaml: true
+
+  nature-academic-search:
+    name: nature-academic-search
+    description_zh: "学术文献检索与引文核查：跨库检索文献、核对与管理参考文献、构建 MeSH 检索策略及他引影响力审计。"
+    display_name: "Nature 文献检索与引文核查"
+    short_description: "跨源学术文献检索、引文核对与他引审计"
+
+  nature-citation:
+    name: nature-citation
+    description_zh: "Nature/CNS 支撑文献补引：查找并核验支持论文论点的 Nature/CNS 系列文献，建立论点-文献映射并导出引用。"
+    display_name: "Nature/CNS 文献补引"
+    short_description: "查找并核验支撑论文论点的 Nature/CNS 权威引文"
+
+  nature-data:
+    name: nature-data
+    description_zh: "数据与代码可用性声明：起草或审查论文 Data/Code Availability 声明、数据共享方案、仓库选择与 FAIR 元数据。"
+    display_name: "Nature 数据与代码可用性"
+    short_description: "起草与审查论文数据/代码可用性声明及 FAIR 清单"
+
+  nature-downloader:
+    name: nature-downloader
+    description_zh: "学术文献全文合规获取：通过合法途径获取知网机构访问、英文 OA 全文、出版商 API 及补充材料下载。"
+    display_name: "Nature 文献全文下载"
+    short_description: "通过合规渠道获取学术论文全文与补充材料"
+
+  nature-experiment-log:
+    name: nature-experiment-log
+    description_mode: keep
+    display_name: "Nature 实验日志记录"
+    short_description: "将实验图片、语音和文字整理为标准化 Markdown 日志"
+
   nature-figure:
     name: nature-figure
-    # Upstream description already contains Chinese trigger words; leave it as is.
-    description_mode: keep
+    description_zh: "科研论文配图与多面板图：用 Python 或 R 绘制、修改、审查并导出投稿级科学图表，或按需制作机制示意图与图形摘要。"
     display_name: "Nature 科研配图"
     short_description: "绘制、修改、审查并导出投稿级科研图表"
+
+  nature-image2ppt:
+    name: nature-image2ppt
+    description_zh: "图片与截图还原可编辑 PPT：将幻灯片截图、扫描 PDF 或纯图片 PPTX 重建为对象级可编辑 PowerPoint。"
+    display_name: "Nature 图片转可编辑 PPT"
+    short_description: "将截图、扫描件与图片型幻灯片还原为可编辑 PPTX"
+
+  nature-literature-pipeline:
+    name: nature-literature-pipeline
+    description_zh: "自动化文献追踪流水线：多源检索、六维打分、精读整理、定时推送与归档，支持飞书、Telegram 等消息平台。"
+    display_name: "Nature 文献追踪流水线"
+    short_description: "自动化多源文献检索、打分、精读推送与归档"
+
+  nature-paper-card:
+    name: nature-paper-card
+    description_zh: "单篇论文深度精读卡：拆解论文方法、实验-论点证据链、局限性与可延伸研究思路，生成结构化精读卡片。"
+    display_name: "Nature 论文精读卡"
+    short_description: "构建含方法拆解与证据链分析的论文精读卡片"
+
+  nature-paper-to-patent:
+    name: nature-paper-to-patent
+    description_zh: "论文转发明专利与技术交底书：基于论文或发明人材料撰写有据可查的中文发明专利草稿、现有技术对比与交底书。"
+    display_name: "Nature 论文转专利交底书"
+    short_description: "将科研论文与发明材料转化为中文专利草稿与交底书"
+
+  nature-paper-trans:
+    name: nature-paper-trans
+    description_mode: keep
+    display_name: "论文 PDF 逐页翻译"
+    short_description: "将英文论文 PDF 逐页翻译为保留原版式与公式的中文 PDF"
+
+  nature-paper-xray:
+    name: nature-paper-xray
+    description_zh: "论文深度 X 光拆解：还原作者真实出发点与核心赌注，用具体数值演练关键公式并核查证据边界，产出结构化长文精读。"
+    display_name: "Nature 论文深度拆解"
+    short_description: "深挖论文设计动机、公式推导例算与证据边界"
+
+  nature-paper2ppt:
+    name: nature-paper2ppt
+    description_zh: "论文转中文学术 PPT：基于科研论文或阅读笔记制作带原图与讲稿的组会、会议及答辩演示文稿。"
+    display_name: "Nature 论文转学术 PPT"
+    short_description: "将科研论文与笔记制作为带原图和讲稿的学术 PPT"
+
+  nature-paper2word:
+    name: nature-paper2word
+    description_zh: "论文 Markdown 转规范 Word：导出含原生公式、三线表、交叉引用与参考文献的投稿/学位论文 .docx，支持参考论文排版复刻。"
+    display_name: "Nature 论文转规范 Word"
+    short_description: "将学术 Markdown 导出为符合期刊/学位规范的 Word 文档"
+
+  nature-polishing:
+    name: nature-polishing
+    description_zh: "学术论文润色与精简：在不改变事实、术语和证据边界的前提下润色、翻译、压缩学术文本及修复 LaTeX 排版。"
+    display_name: "Nature 论文润色翻译"
+    short_description: "严格保留事实与证据边界的学术润色、翻译与精简"
+
+  nature-proposal-writer:
+    name: researchwrite
+    description_zh: "科研项目书与开题报告撰写：基于支撑材料起草、修改或审查研究计划书、开题报告与项目申请书。"
+    display_name: "Nature 科研项目书与开题"
+    short_description: "基于证据材料撰写与审查研究计划、开题报告和申请书"
+
+  nature-reader:
+    name: nature-reader
+    description_zh: "论文中英对照精读器：生成图文表与公式对齐的中英文对照阅读稿，并支持溯源式论文问答。"
+    display_name: "Nature 中英对照精读"
+    short_description: "生成图文公式对齐的中英对照论文精读文档"
+
+  nature-ref-verifier:
+    name: nature-ref-verifier
+    description_mode: keep
+    display_name: "Nature 参考文献核验"
+    short_description: "多源交叉核验参考文献作者、年份、卷期、页码与 DOI"
+
+  nature-response:
+    name: nature-response
+    description_zh: "审稿意见回复与返修包：起草或修改逐点审稿回复信（Rebuttal）、返修说明信及修订稿材料。"
+    display_name: "Nature 审稿回复与返修"
+    short_description: "起草逐点审稿意见回复、返修信与完整返修材料"
+
+  nature-reviewer:
+    name: nature-reviewer
+    description_zh: "模拟同行评审与投稿自审：从审稿人视角基于证据评估论文创新性、方法严谨性并列出主要/次要修改意见。"
+    display_name: "Nature 模拟审稿自审"
+    short_description: "以审稿人视角对稿件执行分层模拟评审与投稿前自审"
+
+  nature-rockmech:
+    name: nature-rockmech
+    description_zh: "岩石力学与采矿工程英文刊写作：面向 IJRMMS、RMRE、TUST 等期刊，诊断、重构与润色试验/数值类稿件（非 Nature 子刊）。"
+    display_name: "岩石力学英文期刊写作"
+    short_description: "面向 IJRMMS/RMRE/TUST 等岩石力学期刊的稿件诊断与润色"
+
+  nature-shared:
+    name: nature-shared
+    description_zh: "Nature 系列技能内部共享基础包：供 nature-writing 等技能按需调用的公共参考文件，无需用户单独触发。"
+    display_name: "Nature 共享依赖包"
+    short_description: "供其他 Nature 技能调用的内部公共参考依赖包"
+
+  nature-social-science:
+    name: nature-social-science
+    description_mode: keep
+    display_name: "社科选题与论证工作台"
+    short_description: "社会科学论文选题构思、文献版图、证据路线与论证自检"
+
+  nature-statistics:
+    name: nature-statistics
+    description_zh: "论文统计学审查：审计或改进实验单位、重复次数、不确定度、假设检验及图注统计报告规范。"
+    display_name: "Nature 统计报告审查"
+    short_description: "审查论文统计设计、检验方法与图注统计规范"
+
+  nature-writing:
+    name: nature-writing
+    description_zh: "科研论文起草与论证重构：基于已有证据撰写论文各章节、重构核心论证、压缩正文及准备首次投稿材料。"
+    display_name: "Nature 论文起草与投稿"
+    short_description: "基于作者证据起草论文章节、重构论证与首次投稿材料"
+
+  ponytail:
+    name: ponytail
+    description_zh: "极简资深开发模式（Ponytail）：用最少的新增代码完整解决问题，拒绝过度设计与冗余抽象，并用简短清晰的方式汇报结果。"
+    display_name: "极简开发模式 (Ponytail)"
+    short_description: "以最小改动完整解决问题，拒绝过度工程与代码膨胀"
+    create_openai_yaml: true
 
   ppt-master:
     name: ppt-master
@@ -51,3 +262,35 @@ skills:
     display_name: "PPT Master 演示文稿"
     short_description: "生成、重建与美化可编辑的 PPTX 演示文稿"
     create_openai_yaml: true
+
+  research-proposal:
+    name: research-proposal
+    description_zh: "博士研究计划书与开题报告撰写：撰写中英文研究背景、缺口、研究问题、方法论与进度规划（不用于综述或填表）。"
+    display_name: "博士研究计划与开题"
+    short_description: "撰写中英文博士研究计划书、开题报告与基金立项内容"
+    create_openai_yaml: true
+
+  scientific-slides:
+    name: scientific-slides
+    description_zh: "学术报告幻灯片制作：设计会议报告、组会研讨与学位答辩 PPT 或 LaTeX Beamer 讲稿，提供结构模板与视觉检查。"
+    display_name: "学术汇报幻灯片"
+    short_description: "制作会议、组会与答辩用 PowerPoint 或 Beamer 学术幻灯片"
+    create_openai_yaml: true
+
+  scientific-toolkit-skill:
+    name: scientific-toolkit-skill
+    description_zh: "光电信息与科研计算工具箱：涵盖 MATLAB/Octave、Python 科学计算、信号与图像处理、统计仿真优化、科研绘图与文献引用处理。"
+    display_name: "科研计算工具箱"
+    short_description: "MATLAB/Python 科研计算、信号图像处理、仿真优化与绘图"
+
+  solidworks-automation:
+    name: solidworks-automation
+    description_mode: keep
+    display_name: "SolidWorks CAD 自动化"
+    short_description: "通过 Python COM 自动化建模、装配、出图与交付复核"
+
+  tdd:
+    name: tdd
+    description_zh: "测试驱动开发（TDD）：按红-绿-重构循环先写测试再开发功能或修复 Bug，覆盖好测试标准、测试边界与集成测试规范。"
+    display_name: "测试驱动开发 (TDD)"
+    short_description: "遵循红-绿-重构循环的测试驱动开发指南"
