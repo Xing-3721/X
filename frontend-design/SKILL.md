@@ -1,6 +1,6 @@
 ---
 name: frontend-design
-description: Guidance for distinctive, intentional visual design when building new UI or reshaping an existing one. Helps with aesthetic direction, typography, and making choices that don't read as templated defaults.
+description: "前端界面视觉设计指导：新建或改版 UI 时提供独特的审美方向、字体排版与高质感设计方案，避免千篇一律的模板风。 Guidance for distinctive, intentional visual design when building new UI or reshaping an existing one. Helps with aesthetic direction, typography, and making choices that don't read as templated defaults."
 license: Complete terms in LICENSE.txt
 ---
 

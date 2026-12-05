@@ -1,4 +1,4 @@
 interface:
-  display_name: "Nature Academic Search"
-  short_description: "Search and verify scholarly literature across sources"
+  display_name: "Nature 文献检索与引文核查"
+  short_description: "跨源学术文献检索、引文核对与他引审计"
   default_prompt: "Use $nature-academic-search to search for relevant literature and verify every citation across independent sources."

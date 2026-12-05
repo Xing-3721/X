@@ -1,6 +1,6 @@
 ---
 name: nature-reader
-description: "Create source-grounded Chinese-English paper readers with aligned text, figures, tables, and equations. Use for 全文翻译、中英文对照、论文精读 or source-linked questions about a paper; respect a requested excerpt or question without generating a full reader."
+description: "论文中英对照精读器：生成图文表与公式对齐的中英文对照阅读稿，并支持溯源式论文问答。 Create source-grounded Chinese-English paper readers with aligned text, figures, tables, and equations. Use for 全文翻译、中英文对照、论文精读 or source-linked questions about a paper; respect a requested excerpt or question without generating a full reader."
 metadata:
   version: "2.1.1"
   author: Community contribution, refactored into static/dynamic layers

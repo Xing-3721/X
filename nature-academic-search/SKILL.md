@@ -1,6 +1,6 @@
 ---
 name: nature-academic-search
-description: "Search literature across sources, verify or manage citations, and build MeSH strategies or citation-impact audits. Use for 文献检索、引文核对、参考文献管理、严格他引 and evidence-backed citer profiles; not for translating a paper or drafting manuscript prose."
+description: "学术文献检索与引文核查：跨库检索文献、核对与管理参考文献、构建 MeSH 检索策略及他引影响力审计。 Search literature across sources, verify or manage citations, and build MeSH strategies or citation-impact audits. Use for 文献检索、引文核对、参考文献管理、严格他引 and evidence-backed citer profiles; not for translating a paper or drafting manuscript prose."
 ---
 
 # Academic Search — Router

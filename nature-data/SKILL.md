@@ -1,6 +1,6 @@
 ---
 name: nature-data
-description: "Draft or audit manuscript Data/Code Availability statements, dataset access routes, repository plans, and FAIR metadata. Use for 数据可用性声明、数据共享、数据仓库选择 and dataset citations; not general data cleaning or statistical analysis."
+description: "数据与代码可用性声明：起草或审查论文 Data/Code Availability 声明、数据共享方案、仓库选择与 FAIR 元数据。 Draft or audit manuscript Data/Code Availability statements, dataset access routes, repository plans, and FAIR metadata. Use for 数据可用性声明、数据共享、数据仓库选择 and dataset citations; not general data cleaning or statistical analysis."
 metadata:
   author: Yuan1z skill, refactored into static/dynamic layers
 ---

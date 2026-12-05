@@ -1,4 +1,4 @@
 interface:
-  display_name: "Nature Response"
-  short_description: "Draft isolated reviewer responses and revision packages"
+  display_name: "Nature 审稿回复与返修"
+  short_description: "起草逐点审稿意见回复、返修信与完整返修材料"
   default_prompt: "Use $nature-response to prepare mutually isolated reviewer responses and a consistent revision package."

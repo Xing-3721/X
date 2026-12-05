@@ -1,14 +1,6 @@
 ---
 name: nature-paper-xray
-description: >-
-  Read one supplied paper closely enough to reconstruct how its authors actually got there, rather
-  than restating what the abstract claims. Use for 精读论文, 讲透这篇论文, 把这篇读懂, 作者为什么这么设计,
-  这个公式怎么推出来的, paper x-ray, and deep single-paper comprehension before building on,
-  reviewing, presenting, or citing that paper. Recovers the real starting point and the bet the
-  authors placed, separates load-bearing design from decoration, grounds each key formula in a
-  worked micro-example with concrete numbers, and checks how far the evidence actually reaches,
-  including where the authors are confident and where the paper does not report something. Delivers
-  a structured Markdown long-read by default. Not a summary, not a translation, not a peer review.
+description: "论文深度 X 光拆解：还原作者真实出发点与核心赌注，用具体数值演练关键公式并核查证据边界，产出结构化长文精读。 Read one supplied paper closely enough to reconstruct how its authors actually got there, rather than restating what the abstract claims. Use for 精读论文, 讲透这篇论文, 把这篇读懂, 作者为什么这么设计, 这个公式怎么推出来的, paper x-ray, and deep single-paper comprehension before building on, reviewing, presenting, or citing that paper. Recovers the real starting point and the bet the authors placed, separates load-bearing design from decoration, grounds each key formula in a worked micro-example with concrete numbers, and checks how far the evidence actually reaches, including where the authors are confident and where the paper does not report something. Delivers a structured Markdown long-read by default. Not a summary, not a translation, not a peer review."
 ---
 
 # Nature Paper X-Ray

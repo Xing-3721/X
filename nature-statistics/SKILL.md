@@ -1,6 +1,6 @@
 ---
 name: nature-statistics
-description: "Audit or improve manuscript statistical reporting, including experimental units, replication, uncertainty, tests, and figure statistics. Use for 统计审查、统计方法小节、图注统计 and reviewer concerns; compute new analyses only when requested with data."
+description: "论文统计学审查：审计或改进实验单位、重复次数、不确定度、假设检验及图注统计报告规范。 Audit or improve manuscript statistical reporting, including experimental units, replication, uncertainty, tests, and figure statistics. Use for 统计审查、统计方法小节、图注统计 and reviewer concerns; compute new analyses only when requested with data."
 ---
 
 # Nature Statistics Reporting Skill

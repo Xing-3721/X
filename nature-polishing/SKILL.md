@@ -1,6 +1,6 @@
 ---
 name: nature-polishing
-description: Polish, translate, or tighten existing academic prose while preserving facts, terminology, and evidence boundaries. Use for 论文润色、学术翻译、正文精简, or manuscript LaTeX layout fixes. Use nature-writing when the main task is drafting new sections or rebuilding the manuscript argument.
+description: "学术论文润色与精简：在不改变事实、术语和证据边界的前提下润色、翻译、压缩学术文本及修复 LaTeX 排版。 Polish, translate, or tighten existing academic prose while preserving facts, terminology, and evidence boundaries. Use for 论文润色、学术翻译、正文精简, or manuscript LaTeX layout fixes. Use nature-writing when the main task is drafting new sections or rebuilding the manuscript argument."
 ---
 
 # Nature-Style Academic Polishing — Router

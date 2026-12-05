@@ -1,6 +1,6 @@
 ---
 name: handoff
-description: Compact the current conversation into a handoff document for another agent to pick up.
+description: "会话交接文档生成：将当前对话上下文、进度与关键决策压缩整理为交接文档，便于下一个 Agent 无缝接手。 Compact the current conversation into a handoff document for another agent to pick up."
 argument-hint: "What will the next session be used for?"
 disable-model-invocation: true
 ---

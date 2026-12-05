@@ -1,6 +1,6 @@
 ---
 name: data-visualization
-description: Create effective data visualizations with Python (matplotlib, seaborn, plotly). Use when building charts, choosing the right chart type for a dataset, creating publication-quality figures, or applying design principles like accessibility and color theory.
+description: "Python 数据可视化指南：使用 matplotlib、seaborn、plotly 选择合适图表类型，制作高质量科研/分析图表并兼顾配色与可读性。 Create effective data visualizations with Python (matplotlib, seaborn, plotly). Use when building charts, choosing the right chart type for a dataset, creating publication-quality figures, or applying design principles like accessibility and color theory."
 user-invocable: false
 ---
 

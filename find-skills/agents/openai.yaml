@@ -1,0 +1,3 @@
+interface:
+  display_name: "查找与安装技能"
+  short_description: "帮助检索、发现并安装适用的 Agent Skills"

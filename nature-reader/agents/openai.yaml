@@ -1,4 +1,4 @@
 interface:
-  display_name: "Nature Reader"
-  short_description: "Build bilingual, figure-aware full-paper readers"
+  display_name: "Nature 中英对照精读"
+  short_description: "生成图文公式对齐的中英对照论文精读文档"
   default_prompt: "Use $nature-reader to build a Chinese-English, figure-aware reader for this paper."

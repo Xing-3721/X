@@ -1,5 +1,5 @@
 interface:
-  display_name: "Handoff"
-  short_description: "Compact a conversation into a handoff"
+  display_name: "会话交接整理"
+  short_description: "将当前会话状态整理为可供接手的交接文档"
 policy:
   allow_implicit_invocation: false

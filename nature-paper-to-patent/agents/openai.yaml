@@ -1,4 +1,4 @@
 interface:
-  display_name: "Nature Paper to Patent"
-  short_description: "Convert research materials into patent-ready drafts"
+  display_name: "Nature 论文转专利交底书"
+  short_description: "将科研论文与发明材料转化为中文专利草稿与交底书"
   default_prompt: "Use $nature-paper-to-patent to convert these research materials into a source-grounded patent draft."

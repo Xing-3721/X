@@ -1,0 +1,3 @@
+interface:
+  display_name: "Python 数据可视化"
+  short_description: "使用 matplotlib、seaborn、plotly 设计高质量数据图表"

@@ -1,10 +1,6 @@
 ---
 name: nature-response
-description: >-
-  Draft, audit, or revise responses to peer review, revision cover letters, and
-  marked-manuscript or LaTeX revision packages. Use for 审稿意见回复、逐点回复、返修信、
-  rebuttals and edits to existing response drafts. Initial-submission materials
-  belong to nature-writing; simulated peer review belongs to nature-reviewer.
+description: "审稿意见回复与返修包：起草或修改逐点审稿回复信（Rebuttal）、返修说明信及修订稿材料。 Draft, audit, or revise responses to peer review, revision cover letters, and marked-manuscript or LaTeX revision packages. Use for 审稿意见回复、逐点回复、返修信、 rebuttals and edits to existing response drafts. Initial-submission materials belong to nature-writing; simulated peer review belongs to nature-reviewer."
 ---
 
 # Nature Reviewer Response — Router

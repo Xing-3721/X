@@ -1,4 +1,4 @@
 interface:
-  display_name: "COMSOL Multiphysics"
-  short_description: "Probe and automate COMSOL with CLI, Java API, Python mph, and docs."
+  display_name: "COMSOL 多物理场仿真"
+  short_description: "通过 CLI、Java API 与 Python mph 自动化控制 COMSOL"
   default_prompt: "Use $comsol-multiphysics to probe COMSOL and inspect a model safely before running solver jobs."

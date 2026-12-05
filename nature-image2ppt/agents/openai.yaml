@@ -1,4 +1,4 @@
 interface:
-  display_name: "Nature Image2PPT"
-  short_description: "Rebuild slide images and scans as editable PowerPoint objects"
+  display_name: "Nature 图片转可编辑 PPT"
+  short_description: "将截图、扫描件与图片型幻灯片还原为可编辑 PPTX"
   default_prompt: "Use $nature-image2ppt to reconstruct these slide images as a high-fidelity editable PowerPoint and complete rendered QA."

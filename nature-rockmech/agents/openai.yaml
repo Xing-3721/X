@@ -1,4 +1,4 @@
 interface:
-  display_name: "Nature Rock Mechanics"
-  short_description: "Rock mechanics and mining engineering journal writing overlay"
+  display_name: "岩石力学英文期刊写作"
+  short_description: "面向 IJRMMS/RMRE/TUST 等岩石力学期刊的稿件诊断与润色"
   default_prompt: "Use $nature-rockmech to diagnose and revise this rock-mechanics manuscript for IJRMMS/RMRE/TUST submission, citing the evidence ID behind each rule."

@@ -1,4 +1,4 @@
 interface:
-  display_name: "Nature Experiment Log"
-  short_description: "Turn experiment notes and media into structured logs"
+  display_name: "Nature 实验日志记录"
+  short_description: "将实验图片、语音和文字整理为标准化 Markdown 日志"
   default_prompt: "Use $nature-experiment-log to turn these notes and media into a structured experiment log."

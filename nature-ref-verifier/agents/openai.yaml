@@ -1,4 +1,4 @@
 interface:
-  display_name: "Nature Reference Verifier"
-  short_description: "Verify scholarly references across independent sources"
+  display_name: "Nature 参考文献核验"
+  short_description: "多源交叉核验参考文献作者、年份、卷期、页码与 DOI"
   default_prompt: "Use $nature-ref-verifier to verify every field of these references across independent scholarly sources."

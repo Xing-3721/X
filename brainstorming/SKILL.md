@@ -1,6 +1,6 @@
 ---
 name: brainstorming
-description: Design and planning before coding. Explores problem space, generates approaches, evaluates tradeoffs, and recommends a path forward.
+description: "方案头脑风暴与设计规划：编码前先探索问题空间、生成多套可行方案、权衡利弊与风险，并给出明确推荐路径。 Design and planning before coding. Explores problem space, generates approaches, evaluates tradeoffs, and recommends a path forward."
 ---
 
 # Brainstorming

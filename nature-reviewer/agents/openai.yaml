@@ -1,4 +1,4 @@
 interface:
-  display_name: "Nature Reviewer"
-  short_description: "Simulate tiered, mutually blind pre-submission reviews"
+  display_name: "Nature 模拟审稿自审"
+  short_description: "以审稿人视角对稿件执行分层模拟评审与投稿前自审"
   default_prompt: "Use $nature-reviewer to run three mutually blind pre-submission reviews with tiered Major and Minor comments."

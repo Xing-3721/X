@@ -1,4 +1,4 @@
 interface:
-  display_name: "Nature Paper to PPT"
-  short_description: "Turn scientific papers into polished presentation decks"
+  display_name: "Nature 论文转学术 PPT"
+  short_description: "将科研论文与笔记制作为带原图和讲稿的学术 PPT"
   default_prompt: "Use $nature-paper2ppt to turn this scientific paper into a polished, evidence-grounded presentation deck."

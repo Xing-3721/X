@@ -1,10 +1,6 @@
 ---
 name: humanizer
-description: |
-  Rewrite AI-sounding text so it reads like the writer without changing what it says.
-  Use when editing or reviewing prose for AI tells: not-X-but-Y contrasts, one-line
-  closers, staged openers, forced triads, dashes everywhere, inflated claims, sales
-  language, stock AI words, bold labels, or filler.
+description: "英文去 AI 味润色：在不改变原意与事实的前提下，消除 AI 写作痕迹（夸大表述、套话、排比、破折号堆砌等），让英文更自然像真人写作。 Rewrite AI-sounding text so it reads like the writer without changing what it says.\nUse when editing or reviewing prose for AI tells: not-X-but-Y contrasts, one-line\nclosers, staged openers, forced triads, dashes everywhere, inflated claims, sales\nlanguage, stock AI words, bold labels, or filler."
 license: MIT
 metadata:
   version: "4.0.0"

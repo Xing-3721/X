@@ -1,3 +1,6 @@
 display_name: Scientific Toolkit
 short_description: MATLAB, Python research computing, statistics, simulation, figures, and citations.
 default_prompt: Analyze data, write MATLAB/Python research code, create figures, or run scientific simulations.
+interface:
+  display_name: "科研计算工具箱"
+  short_description: "MATLAB/Python 科研计算、信号图像处理、仿真优化与绘图"

@@ -1,4 +1,4 @@
 interface:
-  display_name: "Nature Downloader"
-  short_description: "Retrieve lawful full text and supporting information"
+  display_name: "Nature 文献全文下载"
+  short_description: "通过合规渠道获取学术论文全文与补充材料"
   default_prompt: "Use $nature-downloader to retrieve this paper and its requested supporting information through lawful access routes."

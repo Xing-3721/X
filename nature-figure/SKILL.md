@@ -1,10 +1,6 @@
 ---
 name: nature-figure
-description: >-
-  Create, revise, audit, and export manuscript scientific figures in Python or R.
-  Use for 论文配图、科研绘图、多面板图 and submission-ready plots, or explicitly
-  requested AI-generated graphical abstracts and mechanism schematics. Not for
-  interactive dashboards, data cleaning, or statistics-only analysis.
+description: "科研论文配图与多面板图：用 Python 或 R 绘制、修改、审查并导出投稿级科学图表，或按需制作机制示意图与图形摘要。 Create, revise, audit, and export manuscript scientific figures in Python or R. Use for 论文配图、科研绘图、多面板图 and submission-ready plots, or explicitly requested AI-generated graphical abstracts and mechanism schematics. Not for interactive dashboards, data cleaning, or statistics-only analysis."
 ---
 
 # Nature Figure Making — Router

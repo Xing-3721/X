@@ -1,6 +1,6 @@
 ---
 name: nature-image2ppt
-description: "Reconstruct slide images, screenshots, scanned PDFs, or image-only PPTX files as object-level editable PowerPoint. Use for 图片转可编辑PPT、截图还原PPT and diagram reconstruction; not authoring a new deck from research notes."
+description: "图片与截图还原可编辑 PPT：将幻灯片截图、扫描 PDF 或纯图片 PPTX 重建为对象级可编辑 PowerPoint。 Reconstruct slide images, screenshots, scanned PDFs, or image-only PPTX files as object-level editable PowerPoint. Use for 图片转可编辑PPT、截图还原PPT and diagram reconstruction; not authoring a new deck from research notes."
 ---
 
 # Nature Image2PPT

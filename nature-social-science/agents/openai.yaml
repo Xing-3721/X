@@ -1,4 +1,4 @@
 interface:
-  display_name: "Nature Social Science"
-  short_description: "Social-science topic development and honest-claim audit"
+  display_name: "社科选题与论证工作台"
+  short_description: "社会科学论文选题构思、文献版图、证据路线与论证自检"
   default_prompt: "Use $nature-social-science to turn my interest into a research space, audit my candidate research question, or check my argument paragraphs for overclaiming."

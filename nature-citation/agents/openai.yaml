@@ -1,4 +1,4 @@
 interface:
-  display_name: "Nature Citation"
-  short_description: "Find and verify Nature and CNS supporting citations"
+  display_name: "Nature/CNS 文献补引"
+  short_description: "查找并核验支撑论文论点的 Nature/CNS 权威引文"
   default_prompt: "Use $nature-citation to add verified Nature and CNS citations to this manuscript passage."

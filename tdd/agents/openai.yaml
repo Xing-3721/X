@@ -1,3 +1,3 @@
 interface:
-  display_name: "TDD"
-  short_description: "Test-driven red-green-refactor"
+  display_name: "测试驱动开发 (TDD)"
+  short_description: "遵循红-绿-重构循环的测试驱动开发指南"

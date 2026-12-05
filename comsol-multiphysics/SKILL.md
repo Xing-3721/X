@@ -1,6 +1,6 @@
 ---
 name: comsol-multiphysics
-description: Use when connecting Codex to local or remote COMSOL Multiphysics, probing COMSOL installations, running comsolbatch or comsolcompile, using Java API automation, using Python mph session tools converted from the bundled MCP runtime, searching bundled COMSOL manuals, or repairing COMSOL automation failures.
+description: "COMSOL 多物理场仿真自动化：连接本地或远程 COMSOL、探测安装环境、运行 comsolbatch/comsolcompile、Java API 与 Python mph 自动化及故障排查。 Use when connecting Codex to local or remote COMSOL Multiphysics, probing COMSOL installations, running comsolbatch or comsolcompile, using Java API automation, using Python mph session tools converted from the bundled MCP runtime, searching bundled COMSOL manuals, or repairing COMSOL automation failures."
 ---
 
 # COMSOL Multiphysics

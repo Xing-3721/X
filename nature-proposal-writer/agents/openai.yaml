@@ -1,4 +1,4 @@
 interface:
-  display_name: "Nature Proposal Writer (ResearchWrite)"
-  short_description: "Draft evidence-grounded scientific research proposals"
+  display_name: "Nature 科研项目书与开题"
+  short_description: "基于证据材料撰写与审查研究计划、开题报告和申请书"
   default_prompt: "Use $researchwrite to draft an evidence-grounded research proposal from these materials."

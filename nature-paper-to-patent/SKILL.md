@@ -1,6 +1,6 @@
 ---
 name: nature-paper-to-patent
-description: "Turn research papers or inventor materials into evidence-grounded Chinese invention patent drafts and technical disclosures. Use for 技术交底书、专利撰写、现有技术对比 and Chinese DOCX patent packages; not general manuscript writing."
+description: "论文转发明专利与技术交底书：基于论文或发明人材料撰写有据可查的中文发明专利草稿、现有技术对比与交底书。 Turn research papers or inventor materials into evidence-grounded Chinese invention patent drafts and technical disclosures. Use for 技术交底书、专利撰写、现有技术对比 and Chinese DOCX patent packages; not general manuscript writing."
 ---
 
 # Paper to Chinese Patent

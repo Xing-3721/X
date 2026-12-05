@@ -1,4 +1,4 @@
 interface:
-  display_name: "Nature Writing"
-  short_description: "Draft manuscripts and initial-submission materials"
+  display_name: "Nature 论文起草与投稿"
+  short_description: "基于作者证据起草论文章节、重构论证与首次投稿材料"
   default_prompt: "Use $nature-writing to draft a Nature-style manuscript section or initial-submission package from these materials."

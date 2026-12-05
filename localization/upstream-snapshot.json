@@ -1,4 +1,28 @@
 {
+  "anti-defensive-writing": {
+    "description_raw": "description: >\n  论文写作、修改、压缩和实验组织全流程中阻止【防御性写作】。把论文视为一场学术发布会，\n  而不是项目总结、实验日志或自我审查报告：识别这项工作最值得发表的价值，围绕它建立\n  最有利、最完整、最有说服力的叙事。不平均展示、不主动示弱、不写实验流水账、不替审稿人\n  攻击自己。\n  触发词：论文润色、论文修改、写摘要、写引言、写结论、压缩论文、rebuttal、回复审稿意见、\n  组织实验、论文AI味、防御性写作、心虚。\n",
+    "generated_description_sha": "c57a66c81f7d93dc",
+    "generated_openai_sha": "f6723f1e9973bf16",
+    "name": "anti-defensive-writing",
+    "openai_raw": null,
+    "source_sha256": "249f60a0641c6fe8"
+  },
+  "brainstorming": {
+    "description_raw": "description: Design and planning before coding. Explores problem space, generates approaches, evaluates tradeoffs, and recommends a path forward.\n",
+    "generated_description_sha": "e8c61d10a640a9c0",
+    "generated_openai_sha": "140bd16cfde0de7a",
+    "name": "brainstorming",
+    "openai_raw": null,
+    "source_sha256": "c77144fdfccb553a"
+  },
+  "chinese-report-skill": {
+    "description_raw": "description: 中文科技报告全流程写作辅助——撰写、润色、逻辑补充、语句优化。严格遵循中文科技报告标准写作规范，输出符合学术规范的正式书面语体文本，成品AI检测率控制在5%以内。\n",
+    "generated_description_sha": "1442f8f49ec1ac96",
+    "generated_openai_sha": "cdb842c424cbbd39",
+    "name": "chinese-report-skill",
+    "openai_raw": null,
+    "source_sha256": "75d2e74ed6793ce5"
+  },
   "code-review": {
     "description_raw": "description: \"Review the changes since a fixed point (commit, branch, tag, or merge-base) along two axes: Standards (does the code follow this repo's documented coding standards?) and Spec (does the code match what the originating issue/spec asked for?). Runs both reviews in parallel sub-agents and reports them side by side. Use when the user wants to review a branch, a PR, work-in-progress changes, or asks to \\\"review since X\\\".\"\n",
     "generated_description_sha": "8b22657054800c13",
@@ -7,13 +31,277 @@
     "openai_raw": "interface:\n  display_name: \"Code Review\"\n  short_description: \"Review a diff on standards and spec\"\n",
     "source_sha256": "fa8dbe24364e5ddc"
   },
+  "comsol-multiphysics": {
+    "description_raw": "description: Use when connecting Codex to local or remote COMSOL Multiphysics, probing COMSOL installations, running comsolbatch or comsolcompile, using Java API automation, using Python mph session tools converted from the bundled MCP runtime, searching bundled COMSOL manuals, or repairing COMSOL automation failures.\n",
+    "generated_description_sha": "9684f584b76d8e04",
+    "generated_openai_sha": "5edc2abe6302b36c",
+    "name": "comsol-multiphysics",
+    "openai_raw": "interface:\n  display_name: \"COMSOL Multiphysics\"\n  short_description: \"Probe and automate COMSOL with CLI, Java API, Python mph, and docs.\"\n  default_prompt: \"Use $comsol-multiphysics to probe COMSOL and inspect a model safely before running solver jobs.\"\n",
+    "source_sha256": "a1ee5a38ba03f5db"
+  },
+  "data-visualization": {
+    "description_raw": "description: Create effective data visualizations with Python (matplotlib, seaborn, plotly). Use when building charts, choosing the right chart type for a dataset, creating publication-quality figures, or applying design principles like accessibility and color theory.\n",
+    "generated_description_sha": "2a017cee770da5d2",
+    "generated_openai_sha": "7921583450764fad",
+    "name": "data-visualization",
+    "openai_raw": null,
+    "source_sha256": "2e6e48c4fb061e32"
+  },
+  "diagnosing-bugs": {
+    "description_raw": "description: Diagnosis loop for hard bugs and performance regressions. Use when the user says \"diagnose\"/\"debug this\", or reports something broken/throwing/failing/slow.\n",
+    "generated_description_sha": "20c5b817479ee3af",
+    "generated_openai_sha": "6b2d9bfaff29906c",
+    "name": "diagnosing-bugs",
+    "openai_raw": "interface:\n  display_name: \"Diagnosing Bugs\"\n  short_description: \"Diagnose hard bugs and regressions\"\n",
+    "source_sha256": "b78755b7df927451"
+  },
+  "find-skills": {
+    "description_raw": "description: Helps users discover and install agent skills when they ask questions like \"how do I do X\", \"find a skill for X\", \"is there a skill that can...\", or express interest in extending capabilities. This skill should be used when the user is looking for functionality that might exist as an installable skill.\n",
+    "generated_description_sha": "88580a0beff1ce7b",
+    "generated_openai_sha": "76f052f32e957725",
+    "name": "find-skills",
+    "openai_raw": null,
+    "source_sha256": "ae20b48793b11f53"
+  },
+  "frontend-design": {
+    "description_raw": "description: Guidance for distinctive, intentional visual design when building new UI or reshaping an existing one. Helps with aesthetic direction, typography, and making choices that don't read as templated defaults.\n",
+    "generated_description_sha": "6240b8117d968966",
+    "generated_openai_sha": "35925f45673fdf9e",
+    "name": "frontend-design",
+    "openai_raw": null,
+    "source_sha256": "f6aca329665c9761"
+  },
+  "handoff": {
+    "description_raw": "description: Compact the current conversation into a handoff document for another agent to pick up.\n",
+    "generated_description_sha": "0d64aad33a970cf2",
+    "generated_openai_sha": "12b1530162ca863b",
+    "name": "handoff",
+    "openai_raw": "interface:\n  display_name: \"Handoff\"\n  short_description: \"Compact a conversation into a handoff\"\npolicy:\n  allow_implicit_invocation: false\n",
+    "source_sha256": "ca459f68b5f4d982"
+  },
+  "humanizer": {
+    "description_raw": "description: |\n  Rewrite AI-sounding text so it reads like the writer without changing what it says.\n  Use when editing or reviewing prose for AI tells: not-X-but-Y contrasts, one-line\n  closers, staged openers, forced triads, dashes everywhere, inflated claims, sales\n  language, stock AI words, bold labels, or filler.\n",
+    "generated_description_sha": "992dd75a12f2f994",
+    "generated_openai_sha": "fc7e41b0289a28af",
+    "name": "humanizer",
+    "openai_raw": "interface:\n  display_name: \"Humanizer\"\n  short_description: \"Make AI-written text sound like the writer\"\n  default_prompt: \"Use $humanizer to rewrite this text in my voice without changing its facts.\"\n",
+    "source_sha256": "0cf0f8ebe3475cb5"
+  },
+  "humanizer-zh": {
+    "description_raw": "description: 编辑中文文章、评论和文档中的空话、重复及模板化表达，让文字更自然，同时保留事实、确定程度和作者声音。适用于润色已有文本，不用于判断作者身份或保证通过 AI 检测器。\n",
+    "generated_description_sha": "4c216e8c61d3e456",
+    "generated_openai_sha": "65781d714bf613b3",
+    "name": "humanizer-zh",
+    "openai_raw": null,
+    "source_sha256": "90461cde1f582fd1"
+  },
+  "nature-academic-search": {
+    "description_raw": "description: \"Search literature across sources, verify or manage citations, and build MeSH strategies or citation-impact audits. Use for 文献检索、引文核对、参考文献管理、严格他引 and evidence-backed citer profiles; not for translating a paper or drafting manuscript prose.\"\n",
+    "generated_description_sha": "9793e475a314d629",
+    "generated_openai_sha": "5dff206ae00a2a7b",
+    "name": "nature-academic-search",
+    "openai_raw": "interface:\n  display_name: \"Nature Academic Search\"\n  short_description: \"Search and verify scholarly literature across sources\"\n  default_prompt: \"Use $nature-academic-search to search for relevant literature and verify every citation across independent sources.\"\n",
+    "source_sha256": "9433fabaf75d3e33"
+  },
+  "nature-citation": {
+    "description_raw": "description: \"Find and verify Nature/CNS-family literature supporting manuscript claims, with claim-to-source mapping and reference-manager export. Use for Nature系列引用、CNS支撑文献、分段补引用 when this journal scope is requested; use broader literature search for unrestricted sources.\"\n",
+    "generated_description_sha": "6fe603479d970f80",
+    "generated_openai_sha": "51ac1ea33cf57f56",
+    "name": "nature-citation",
+    "openai_raw": "interface:\n  display_name: \"Nature Citation\"\n  short_description: \"Find and verify Nature and CNS supporting citations\"\n  default_prompt: \"Use $nature-citation to add verified Nature and CNS citations to this manuscript passage.\"\n",
+    "source_sha256": "d019bb8062cb7319"
+  },
+  "nature-data": {
+    "description_raw": "description: \"Draft or audit manuscript Data/Code Availability statements, dataset access routes, repository plans, and FAIR metadata. Use for 数据可用性声明、数据共享、数据仓库选择 and dataset citations; not general data cleaning or statistical analysis.\"\n",
+    "generated_description_sha": "78ca04b480c7e2ca",
+    "generated_openai_sha": "92f36bc4f54430bc",
+    "name": "nature-data",
+    "openai_raw": "interface:\n  display_name: \"Nature Data\"\n  short_description: \"Draft bilingual-aware Nature data statements\"\n  default_prompt: \"Use $nature-data to draft a Nature-ready Data Availability statement, repository plan, and FAIR checklist.\"\n",
+    "source_sha256": "b2b706b8c668e7aa"
+  },
+  "nature-downloader": {
+    "description_raw": "description: Use when a user needs lawful academic full text, CNKI institutional access, English OA retrieval, publisher API access, institutional browser fallback, or supporting information downloads.\n",
+    "generated_description_sha": "89591d109d902e62",
+    "generated_openai_sha": "c19aeb4f57d42265",
+    "name": "nature-downloader",
+    "openai_raw": "interface:\n  display_name: \"Nature Downloader\"\n  short_description: \"Retrieve lawful full text and supporting information\"\n  default_prompt: \"Use $nature-downloader to retrieve this paper and its requested supporting information through lawful access routes.\"\n",
+    "source_sha256": "f98b7627ccb7d959"
+  },
+  "nature-experiment-log": {
+    "description_raw": "description: \"标准化实验日志记录——直接上传或读取本地图片、语音和文字，产出带 YAML frontmatter 的 Markdown；可选集成飞书 CLI 与 Obsidian。\"\n",
+    "generated_description_sha": "1203f2db3257413c",
+    "generated_openai_sha": "b512bf31846f10cd",
+    "name": "nature-experiment-log",
+    "openai_raw": "interface:\n  display_name: \"Nature Experiment Log\"\n  short_description: \"Turn experiment notes and media into structured logs\"\n  default_prompt: \"Use $nature-experiment-log to turn these notes and media into a structured experiment log.\"\n",
+    "source_sha256": "f5723450e9d4727c"
+  },
   "nature-figure": {
     "description_raw": "description: >-\n  Create, revise, audit, and export manuscript scientific figures in Python or R.\n  Use for 论文配图、科研绘图、多面板图 and submission-ready plots, or explicitly\n  requested AI-generated graphical abstracts and mechanism schematics. Not for\n  interactive dashboards, data cleaning, or statistics-only analysis.\n",
-    "generated_description_sha": "47407a7ee5d58c58",
+    "generated_description_sha": "0ef55574bcad8d82",
     "generated_openai_sha": "185fc2f7019378a7",
     "name": "nature-figure",
     "openai_raw": "interface:\n  display_name: \"Nature Figure\"\n  short_description: \"Create and audit submission-ready scientific figures\"\n  default_prompt: \"Use $nature-figure to create and audit a submission-ready scientific figure from these data.\"\n",
     "source_sha256": "fb2af838b92a382f"
+  },
+  "nature-image2ppt": {
+    "description_raw": "description: \"Reconstruct slide images, screenshots, scanned PDFs, or image-only PPTX files as object-level editable PowerPoint. Use for 图片转可编辑PPT、截图还原PPT and diagram reconstruction; not authoring a new deck from research notes.\"\n",
+    "generated_description_sha": "47a616ec917ccfc2",
+    "generated_openai_sha": "4c6fa4de2aa4f2bd",
+    "name": "nature-image2ppt",
+    "openai_raw": "interface:\n  display_name: \"Nature Image2PPT\"\n  short_description: \"Rebuild slide images and scans as editable PowerPoint objects\"\n  default_prompt: \"Use $nature-image2ppt to reconstruct these slide images as a high-fidelity editable PowerPoint and complete rendered QA.\"\n",
+    "source_sha256": "e3e4b1c2efa8003a"
+  },
+  "nature-literature-pipeline": {
+    "description_raw": "description: |\n  Complete automated literature discovery pipeline: multi-source search → six-dimension scoring → fine reading → formatted delivery → archival.\n  Combines a configurable engine with daily cron-driven application layer. Works with Feishu, Telegram, or any messaging platform.\n",
+    "generated_description_sha": "8de30ce445e2ac8d",
+    "generated_openai_sha": "7e0d5a1be0b8df95",
+    "name": "nature-literature-pipeline",
+    "openai_raw": "interface:\n  display_name: \"Nature Literature Pipeline\"\n  short_description: \"Run scored literature discovery and reading pipelines\"\n  default_prompt: \"Use $nature-literature-pipeline to build a scored literature discovery, reading, and archiving pipeline for this topic.\"\n",
+    "source_sha256": "2559dcba7a97c3ad"
+  },
+  "nature-paper-card": {
+    "description_raw": "description: \"Build a structured deep-reading Paper Card for one scientific paper, analysing methods, experiment-to-claim evidence, limitations, and research ideas. Use for 论文精读卡、方法拆解、证据链分析; not full-paper bilingual translation or formal peer review.\"\n",
+    "generated_description_sha": "341bf8201145c6b4",
+    "generated_openai_sha": "4c076430524e6341",
+    "name": "nature-paper-card",
+    "openai_raw": "interface:\n  display_name: \"Nature Paper Card\"\n  short_description: \"Build evidence-grounded deep-reading paper cards\"\n  default_prompt: \"Use $nature-paper-card to turn this paper into a source-grounded Sections 01-16 deep-reading Paper Card.\"\n",
+    "source_sha256": "aa6d441eb9c7510d"
+  },
+  "nature-paper-to-patent": {
+    "description_raw": "description: \"Turn research papers or inventor materials into evidence-grounded Chinese invention patent drafts and technical disclosures. Use for 技术交底书、专利撰写、现有技术对比 and Chinese DOCX patent packages; not general manuscript writing.\"\n",
+    "generated_description_sha": "522ce843ae0f3b14",
+    "generated_openai_sha": "560b67ad1a1f0fe5",
+    "name": "nature-paper-to-patent",
+    "openai_raw": "interface:\n  display_name: \"Nature Paper to Patent\"\n  short_description: \"Convert research materials into patent-ready drafts\"\n  default_prompt: \"Use $nature-paper-to-patent to convert these research materials into a source-grounded patent draft.\"\n",
+    "source_sha256": "f182f5585db092b2"
+  },
+  "nature-paper-trans": {
+    "description_raw": "description: 将英文论文 PDF 的指定页面或全文逐页翻译为简体中文图片型 PDF，尽量保留原文的版式、分栏、图表和公式；最终仅交付中文 PDF。用于论文阅读翻译，不用于可编辑 Word 重建或逐字审校。\n",
+    "generated_description_sha": "7d0819bf3d5580f9",
+    "generated_openai_sha": "9cc4fc6b82ddd3e8",
+    "name": "nature-paper-trans",
+    "openai_raw": "interface:\n  display_name: \"论文 PDF 翻译\"\n  short_description: \"将英文论文指定页或全文逐页翻译为中文图片型 PDF，默认保留原页面尺寸和版式\"\n  default_prompt: \"请使用 $nature-paper-trans 将这篇英文论文的指定页或全文翻译为中文 PDF，默认保留原页面尺寸、方向和版式，只交付中文 PDF。\"\n",
+    "source_sha256": "78b9521905e682b5"
+  },
+  "nature-paper-xray": {
+    "description_raw": "description: >-\n  Read one supplied paper closely enough to reconstruct how its authors actually got there, rather\n  than restating what the abstract claims. Use for 精读论文, 讲透这篇论文, 把这篇读懂, 作者为什么这么设计,\n  这个公式怎么推出来的, paper x-ray, and deep single-paper comprehension before building on,\n  reviewing, presenting, or citing that paper. Recovers the real starting point and the bet the\n  authors placed, separates load-bearing design from decoration, grounds each key formula in a\n  worked micro-example with concrete numbers, and checks how far the evidence actually reaches,\n  including where the authors are confident and where the paper does not report something. Delivers\n  a structured Markdown long-read by default. Not a summary, not a translation, not a peer review.\n",
+    "generated_description_sha": "a3610f8164588e8d",
+    "generated_openai_sha": "c23801939e8e1060",
+    "name": "nature-paper-xray",
+    "openai_raw": "interface:\n  display_name: \"Nature Paper X-Ray\"\n  short_description: \"Reconstruct how a paper's authors actually got there\"\n  default_prompt: \"Use $nature-paper-xray to read this paper closely: reconstruct the authors' real starting point and the bet they placed, separate load-bearing design from decoration, ground the key formulas in worked examples, and check how far the evidence reaches.\"\n",
+    "source_sha256": "cb5a9fe462b1bbfc"
+  },
+  "nature-paper2ppt": {
+    "description_raw": "description: Create or improve a Chinese academic PPTX from a scientific paper or research reading notes, with source figures and speaker notes. Use for 论文做PPT、文献汇报、组会PPT and paper-based conference or defense presentations.\n",
+    "generated_description_sha": "84db5946681b2761",
+    "generated_openai_sha": "15be8ad27cb5cbf2",
+    "name": "nature-paper2ppt",
+    "openai_raw": "interface:\n  display_name: \"Nature Paper to PPT\"\n  short_description: \"Turn scientific papers into polished presentation decks\"\n  default_prompt: \"Use $nature-paper2ppt to turn this scientific paper into a polished, evidence-grounded presentation deck.\"\n",
+    "source_sha256": "487551d2b719ab81"
+  },
+  "nature-paper2word": {
+    "description_raw": "description: \"Compile an academic Markdown manuscript into a journal- or school-compliant Word (.docx): declared typography, native OMML equations, three-line tables, cross-references, per-section page numbers, CSL bibliographies (GB/T 7714, APA, Nature, IEEE), and pre/post-export quality gates. 把学术论文的 Markdown 稿件导出为符合期刊或学位论文规范的 Word：摘要、公式编号、三线表、题注、交叉引用、目录域、参考文献。Use when the user wants a submission-ready .docx — 论文转 Word、学位论文排版、期刊投稿排版、prepare submission docx — or a readable copy of a manuscript. Not for PDF, HTML or LaTeX output, and not for slide decks or grant forms. Also use for reference-paper reformatting and format requirements supplied as PDF, Word, images or pasted text, with automatic image-text recognition. 参考论文样式提取、按参考文档重排版、期刊排版要求、图片与扫描件识别。\"\n",
+    "generated_description_sha": "6435ecbf6c192895",
+    "generated_openai_sha": "82b8aa732900816d",
+    "name": "nature-paper2word",
+    "openai_raw": "interface:\n  display_name: \"Nature Paper to Word\"\n  short_description: \"Export papers to Word or match a reference paper's layout\"\n  default_prompt: \"Use $nature-paper2word to prepare this manuscript as a Word document, following the reference paper's layout when one is provided.\"\n",
+    "source_sha256": "ebf6fd01f090e9ec"
+  },
+  "nature-polishing": {
+    "description_raw": "description: Polish, translate, or tighten existing academic prose while preserving facts, terminology, and evidence boundaries. Use for 论文润色、学术翻译、正文精简, or manuscript LaTeX layout fixes. Use nature-writing when the main task is drafting new sections or rebuilding the manuscript argument.\n",
+    "generated_description_sha": "e71ab3f476cc4a40",
+    "generated_openai_sha": "9894b4ef689e5826",
+    "name": "nature-polishing",
+    "openai_raw": "interface:\n  display_name: \"Nature Polishing\"\n  short_description: \"Polish academic prose while preserving factual meaning\"\n  default_prompt: \"Use $nature-polishing to revise this passage into concise Nature-leaning English without changing its factual meaning.\"\n",
+    "source_sha256": "6bd16e1dd6125080"
+  },
+  "nature-proposal-writer": {
+    "description_raw": "description: \"Compose, revise, or audit research proposals, opening reports, and research plans from supporting evidence. Use for 研究计划、开题报告、科研项目申请书. Invoked as researchwrite for compatibility; use nature-writing for general manuscript sections.\"\n",
+    "generated_description_sha": "647bc499c52fff07",
+    "generated_openai_sha": "44b011b83961f22e",
+    "name": "researchwrite",
+    "openai_raw": "interface:\n  display_name: \"Nature Proposal Writer (ResearchWrite)\"\n  short_description: \"Draft evidence-grounded scientific research proposals\"\n  default_prompt: \"Use $researchwrite to draft an evidence-grounded research proposal from these materials.\"\n",
+    "source_sha256": "3993bb7e8729a7a4"
+  },
+  "nature-reader": {
+    "description_raw": "description: \"Create source-grounded Chinese-English paper readers with aligned text, figures, tables, and equations. Use for 全文翻译、中英文对照、论文精读 or source-linked questions about a paper; respect a requested excerpt or question without generating a full reader.\"\n",
+    "generated_description_sha": "a7d51161071a8edc",
+    "generated_openai_sha": "bbfea8d53b8c12af",
+    "name": "nature-reader",
+    "openai_raw": "interface:\n  display_name: \"Nature Reader\"\n  short_description: \"Build bilingual, figure-aware full-paper readers\"\n  default_prompt: \"Use $nature-reader to build a Chinese-English, figure-aware reader for this paper.\"\n",
+    "source_sha256": "1429ef2ffc8f5496"
+  },
+  "nature-ref-verifier": {
+    "description_raw": "description: >-\n  对学术文献逐条执行多源交叉验证，逐字段对比作者、标题、年份、卷期、页码，\n  标记卷年/DOI年冲突、作者顺序异常、页码偏差等问题，输出结构化验证报告。\n  可批量处理整篇论文/开题报告的参考文献列表，也可单条校验，支持与 Zotero 同步修正。\n",
+    "generated_description_sha": "20b00d55c49d27f0",
+    "generated_openai_sha": "8fd8f6118e76ae4e",
+    "name": "nature-ref-verifier",
+    "openai_raw": "interface:\n  display_name: \"Nature Reference Verifier\"\n  short_description: \"Verify scholarly references across independent sources\"\n  default_prompt: \"Use $nature-ref-verifier to verify every field of these references across independent scholarly sources.\"\n",
+    "source_sha256": "12d646b4d5db5c23"
+  },
+  "nature-response": {
+    "description_raw": "description: >-\n  Draft, audit, or revise responses to peer review, revision cover letters, and\n  marked-manuscript or LaTeX revision packages. Use for 审稿意见回复、逐点回复、返修信、\n  rebuttals and edits to existing response drafts. Initial-submission materials\n  belong to nature-writing; simulated peer review belongs to nature-reviewer.\n",
+    "generated_description_sha": "d090bd1ef52424b0",
+    "generated_openai_sha": "f54edb9afac7e74a",
+    "name": "nature-response",
+    "openai_raw": "interface:\n  display_name: \"Nature Response\"\n  short_description: \"Draft isolated reviewer responses and revision packages\"\n  default_prompt: \"Use $nature-response to prepare mutually isolated reviewer responses and a consistent revision package.\"\n",
+    "source_sha256": "247bcf9da7a0a84d"
+  },
+  "nature-reviewer": {
+    "description_raw": "description: \"Provide evidence-grounded mock peer review of scientific manuscripts or excerpts, covering significance, validity, and major/minor concerns. Use for 模拟审稿、投稿前自审、审稿人视角评估; not author rebuttal drafting.\"\n",
+    "generated_description_sha": "0ba3f4bfaa145688",
+    "generated_openai_sha": "1fc339ed572fca24",
+    "name": "nature-reviewer",
+    "openai_raw": "interface:\n  display_name: \"Nature Reviewer\"\n  short_description: \"Simulate tiered, mutually blind pre-submission reviews\"\n  default_prompt: \"Use $nature-reviewer to run three mutually blind pre-submission reviews with tiered Major and Minor comments.\"\n",
+    "source_sha256": "690be2f6d7cb4bef"
+  },
+  "nature-rockmech": {
+    "description_raw": "description: >\n  NOT for Nature-portfolio targets. This is an overlay for English-language\n  rock-mechanics and mining-engineering journals (IJRMMS, RMRE, TUST, IJMST,\n  JRMGE); the `nature-` prefix is this repository's namespace, not the journal.\n  Diagnose, restructure, or tighten manuscripts whose evidence is laboratory\n  testing (uniaxial / triaxial / true-triaxial, cyclic, unloading,\n  static-dynamic coupled, flawed or hole-containing specimens, acoustic emission\n  and energy evolution, rock-backfill composites), numerical simulation (FLAC3D,\n  PFC3D, DEM, phase field, MPM), or a mix of the two. Also covers borehole\n  pressure relief and rockburst / coal-bump topics. Use for 岩石力学论文润色、采矿工程投稿、\n  中文稿投英文刊的改写、试验类或数值类稿件诊断. For Nature-family targets use\n  nature-polishing instead: the stance conflicts.\n",
+    "generated_description_sha": "d6e63d8d3798c83b",
+    "generated_openai_sha": "9e961f0d8b58e470",
+    "name": "nature-rockmech",
+    "openai_raw": "interface:\n  display_name: \"Nature Rock Mechanics\"\n  short_description: \"Rock mechanics and mining engineering journal writing overlay\"\n  default_prompt: \"Use $nature-rockmech to diagnose and revise this rock-mechanics manuscript for IJRMMS/RMRE/TUST submission, citing the evidence ID behind each rule.\"\n",
+    "source_sha256": "5962cb2a92bf1d71"
+  },
+  "nature-shared": {
+    "description_raw": "description: Internal shared-reference support package for installed Nature Skills, including nature-writing, nature-polishing, nature-response, nature-reader, and nature-paper2ppt. Do not invoke it as a standalone user workflow. Load only the specific core or journal-format file requested by another Nature skill.\n",
+    "generated_description_sha": "06546106ba0ecff5",
+    "generated_openai_sha": "ec6cb998ff91e791",
+    "name": "nature-shared",
+    "openai_raw": "interface:\n  display_name: \"Nature Shared References\"\n  short_description: \"Shared references for dependent Nature Skills only\"\n  default_prompt: \"Use $nature-shared only as a support package requested by another Nature Skill.\"\npolicy:\n  allow_implicit_invocation: false\n",
+    "source_sha256": "54a22c1aa9dece6c"
+  },
+  "nature-social-science": {
+    "description_raw": "description: 社会科学及相邻学科学术写作与选题论证工作台，覆盖选题构思、文献梳理、论证组织、学术表达四大要素。Use for 找论文题目/研究问题、把兴趣或宽泛主题变成可讨论的研究方向、文献综述与领域版图、区分\"研究少\"与真正未决的知识问题、设计证据路线与主张边界、新颖性审计与\"审稿人2\"式攻击、博士/论文可行性评估、导师沟通话术、或检查论文中的过度断言与概念混用。也适用于开题报告、研究计划书、学位论文的选题阶段与论证自检。\n",
+    "generated_description_sha": "f3ee1a7ec8898803",
+    "generated_openai_sha": "cbe8cf0399dbd6c9",
+    "name": "nature-social-science",
+    "openai_raw": "interface:\n  display_name: \"Nature Social Science\"\n  short_description: \"Social-science topic development and honest-claim audit\"\n  default_prompt: \"Use $nature-social-science to turn my interest into a research space, audit my candidate research question, or check my argument paragraphs for overclaiming.\"\n",
+    "source_sha256": "8659daa84faa3dbb"
+  },
+  "nature-statistics": {
+    "description_raw": "description: \"Audit or improve manuscript statistical reporting, including experimental units, replication, uncertainty, tests, and figure statistics. Use for 统计审查、统计方法小节、图注统计 and reviewer concerns; compute new analyses only when requested with data.\"\n",
+    "generated_description_sha": "8a992d821534379a",
+    "generated_openai_sha": "4253f2968eff29fc",
+    "name": "nature-statistics",
+    "openai_raw": "interface:\n  display_name: \"Nature Statistics\"\n  short_description: \"Audit statistical design, analysis, and reporting\"\n  default_prompt: \"Use $nature-statistics to audit the study design, analysis choices, and statistical reporting in this manuscript.\"\n",
+    "source_sha256": "3b060fffd251f6b5"
+  },
+  "nature-writing": {
+    "description_raw": "description: Draft or restructure scientific manuscript arguments, sections, and initial-submission materials from author-provided evidence. Use for 论文写作、章节起草、论证重构、正文压缩、首次投稿材料. Use nature-polishing for language-only edits to existing prose and nature-response for post-decision correspondence.\n",
+    "generated_description_sha": "a23866be3f694ee5",
+    "generated_openai_sha": "3601c590c3e18bce",
+    "name": "nature-writing",
+    "openai_raw": "interface:\n  display_name: \"Nature Writing\"\n  short_description: \"Draft manuscripts and initial-submission materials\"\n  default_prompt: \"Use $nature-writing to draft a Nature-style manuscript section or initial-submission package from these materials.\"\n",
+    "source_sha256": "b44ceedc84548297"
+  },
+  "ponytail": {
+    "description_raw": "description: >\n  Lazy senior dev mode: the smallest change that fully solves the task, and a\n  reply a busy human understands in one read. Use on any coding task (writing,\n  fixing, refactoring, reviewing, choosing dependencies) and when the user says\n  \"ponytail\", \"be lazy\", \"simplest solution\", \"yagni\", or complains about\n  over-engineering or bloat. Levels: lite, full (default), ultra.\n",
+    "generated_description_sha": "9cfb237168068f2d",
+    "generated_openai_sha": "312b409811e304ad",
+    "name": "ponytail",
+    "openai_raw": null,
+    "source_sha256": "edfc452c10c5348e"
   },
   "ppt-master": {
     "description_raw": "description: >\n  AI-driven presentation workflow for generating editable PPTX decks and slides,\n  reconstructing page visuals, creating reusable Brand/Style/Layout/Deck\n  workspaces, filling native PPTX templates, and enhancing finished PPTX files.\n  Use when the user asks to create, generate, reconstruct, regenerate, beautify,\n  redesign, template, fill, or enhance a presentation, PPT, PPTX, slide deck, or\n  courseware — including adding narration or animation to one — requests a\n  presentation-authored narrated/self-running video, or mentions ppt-master.\n",
@@ -22,5 +310,45 @@
     "name": "ppt-master",
     "openai_raw": null,
     "source_sha256": "26088759fd80d91e"
+  },
+  "research-proposal": {
+    "description_raw": "description: >\n  Use when the user asks to write or draft a PhD / doctoral research proposal,\n  research plan, 研究计划书, or 开题报告 — a forward-looking plan of background,\n  gap, research questions, methodology, timeline, and significance, in English or\n  Chinese. Triggers: \"write a research proposal\", \"PhD proposal\", \"doctoral\n  proposal\", \"研究计划书\", \"开题报告\", \"写博士研究计划\". The literature-corpus half\n  of 开题报告 (exhaustive, reproducible retrieval with recall evidence) belongs\n  to the lit-search skill; this skill consumes its outputs (dois.md /\n  references.md — the default formatted list; references.bib only when lit-search ran\n  with --bibtex). Not for backward-looking literature reviews / 综述 / surveys\n  (use medical-imaging-review). For grant applications (国自然/NSF) it drafts and\n  structures the CONTENT (立项依据/研究内容/…) but never fills a funder's own\n  form system or budget tables.\n",
+    "generated_description_sha": "1e44ea18ef78903a",
+    "generated_openai_sha": "4db187c9497fefc5",
+    "name": "research-proposal",
+    "openai_raw": null,
+    "source_sha256": "d83279238b0bf6ae"
+  },
+  "scientific-slides": {
+    "description_raw": "description: Builds slide decks and presentations for research talks. Used for making PowerPoint slides, conference presentations, seminar talks, research presentations, thesis defense slides, or any scientific talk. Provides slide structure, design templates, timing guidance, and visual validation. Works with PowerPoint and LaTeX Beamer.\n",
+    "generated_description_sha": "7fc385e37cf8076d",
+    "generated_openai_sha": "7f75ccf059fe6de6",
+    "name": "scientific-slides",
+    "openai_raw": null,
+    "source_sha256": "63337e56f14a9006"
+  },
+  "scientific-toolkit-skill": {
+    "description_raw": "description: Research computing toolkit for optoelectronic information science and engineering, MATLAB/Octave, Python scientific analysis, signal processing, image processing, statistics, simulation, optimization, publication figures, sensor/time-series data, citation lookup, and common scientific libraries. Use when the user asks for MATLAB code, scientific Python, data analysis, plots, simulations, formulas, statistics, machine learning, optical/physical/materials computation, or reproducible research workflows.\n",
+    "generated_description_sha": "5d4b530b1286fff0",
+    "generated_openai_sha": "9c187f8762dd52a6",
+    "name": "scientific-toolkit-skill",
+    "openai_raw": "display_name: Scientific Toolkit\nshort_description: MATLAB, Python research computing, statistics, simulation, figures, and citations.\ndefault_prompt: Analyze data, write MATLAB/Python research code, create figures, or run scientific simulations.\n",
+    "source_sha256": "29796a28295b9a7c"
+  },
+  "solidworks-automation": {
+    "description_raw": "description: \"SolidWorks CAD 自动化技能，优先覆盖经验证的零件、孔槽、装配、工程图、导出和交付复核；所有能力等级以 capabilities.yaml 为准，未验证能力必须走人工复核。\"\n",
+    "generated_description_sha": "bc108937b6b5aac3",
+    "generated_openai_sha": "dca93e28bbf1eb7c",
+    "name": "solidworks-automation",
+    "openai_raw": "interface:\n  display_name: \"SolidWorks Automation\"\n  short_description: \"Automate SolidWorks CAD with Python COM\"\n  default_prompt: \"Use $solidworks-automation to create, edit, export, or troubleshoot SolidWorks CAD models with Python automation.\"\n\npolicy:\n  allow_implicit_invocation: true\n\n",
+    "source_sha256": "2fd6e0bf885d47d1"
+  },
+  "tdd": {
+    "description_raw": "description: Test-driven development. Use when the user wants to build features or fix bugs test-first, mentions \"red-green-refactor\", or wants integration tests.\n",
+    "generated_description_sha": "8e216f776edc4f65",
+    "generated_openai_sha": "256cde3561497624",
+    "name": "tdd",
+    "openai_raw": "interface:\n  display_name: \"TDD\"\n  short_description: \"Test-driven red-green-refactor\"\n",
+    "source_sha256": "58ff584d94624956"
   }
 }

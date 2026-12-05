@@ -1,6 +1,6 @@
 ---
 name: nature-paper-card
-description: "Build a structured deep-reading Paper Card for one scientific paper, analysing methods, experiment-to-claim evidence, limitations, and research ideas. Use for 论文精读卡、方法拆解、证据链分析; not full-paper bilingual translation or formal peer review."
+description: "单篇论文深度精读卡：拆解论文方法、实验-论点证据链、局限性与可延伸研究思路，生成结构化精读卡片。 Build a structured deep-reading Paper Card for one scientific paper, analysing methods, experiment-to-claim evidence, limitations, and research ideas. Use for 论文精读卡、方法拆解、证据链分析; not full-paper bilingual translation or formal peer review."
 ---
 
 # Nature Paper Card - Router

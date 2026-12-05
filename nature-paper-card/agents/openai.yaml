@@ -1,4 +1,4 @@
 interface:
-  display_name: "Nature Paper Card"
-  short_description: "Build evidence-grounded deep-reading paper cards"
+  display_name: "Nature 论文精读卡"
+  short_description: "构建含方法拆解与证据链分析的论文精读卡片"
   default_prompt: "Use $nature-paper-card to turn this paper into a source-grounded Sections 01-16 deep-reading Paper Card."
