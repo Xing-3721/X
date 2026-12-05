@@ -1,0 +1,101 @@
+{
+  "$comment": "Upstream GitHub repositories auto-synced into Xing-3721/X by .github/workflows/sync-upstreams.yml. Local-only skills not listed here are never overwritten.",
+  "max_total_mb": 480,
+  "max_file_mb": 50,
+  "sources": [
+    {
+      "id": "nature-skills",
+      "repo": "Yuan1z0825/nature-skills",
+      "branch": "main",
+      "mode": "directory_children",
+      "source_path": "skills",
+      "target_dir": ".",
+      "exclude": [],
+      "enabled": true,
+      "note": "Syncs all skills/nature-* folders into repo root; leaves local-only skills untouched."
+    },
+    {
+      "id": "comsol-multiphysics",
+      "repo": "wfy-op/codex-for-comsol-lumerical",
+      "branch": "main",
+      "mode": "single_skill",
+      "source_path": "comsol-multiphysics",
+      "target": "comsol-multiphysics",
+      "exclude": [
+        "scripts/comsol_mcp_runtime/pdf"
+      ],
+      "enabled": true,
+      "note": "Excludes 535 MB COMSOL PDF manuals to stay under CC Switch's 512 MB limit."
+    },
+    {
+      "id": "ppt-master",
+      "repo": "hugohe3/ppt-master",
+      "branch": "main",
+      "mode": "single_skill",
+      "source_path": "skills/ppt-master",
+      "target": "ppt-master",
+      "exclude": [],
+      "enabled": true
+    },
+    {
+      "id": "solidworks-automation",
+      "repo": "wzyn20051216/solidworks-automation-skill",
+      "branch": "main",
+      "mode": "single_skill",
+      "source_path": ".",
+      "target": "solidworks-automation",
+      "exclude": [],
+      "enabled": true
+    },
+    {
+      "id": "humanizer",
+      "repo": "blader/humanizer",
+      "branch": "main",
+      "mode": "single_skill",
+      "source_path": ".",
+      "target": "humanizer",
+      "exclude": [],
+      "enabled": true
+    },
+    {
+      "id": "humanizer-zh",
+      "repo": "op7418/Humanizer-zh",
+      "branch": "main",
+      "mode": "single_skill",
+      "source_path": ".",
+      "target": "humanizer-zh",
+      "exclude": [],
+      "enabled": true
+    },
+    {
+      "id": "frontend-design",
+      "repo": "anthropics/skills",
+      "branch": "main",
+      "mode": "single_skill",
+      "source_path": "skills/frontend-design",
+      "target": "frontend-design",
+      "exclude": [],
+      "enabled": true
+    },
+    {
+      "id": "find-skills",
+      "repo": "vercel-labs/skills",
+      "branch": "main",
+      "mode": "single_skill",
+      "source_path": "skills/find-skills",
+      "target": "find-skills",
+      "exclude": [],
+      "enabled": true
+    },
+    {
+      "id": "scientific-slides",
+      "repo": "K-Dense-AI/claude-scientific-skills",
+      "branch": "main",
+      "mode": "single_skill",
+      "source_path": "skills/scientific-slides",
+      "target": "scientific-slides",
+      "exclude": [],
+      "enabled": true
+    }
+  ]
+}
