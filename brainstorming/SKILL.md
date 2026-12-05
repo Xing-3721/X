@@ -1,6 +1,6 @@
 ---
 name: brainstorming
-description: "编码前的设计与规划：探索问题空间、生成多个方案、权衡利弊与风险，并给出明确的推荐路径。"
+description: Design and planning before coding. Explores problem space, generates approaches, evaluates tradeoffs, and recommends a path forward.
 ---
 
 # Brainstorming

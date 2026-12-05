@@ -1,4 +1,0 @@
-interface:
-  short_description: "学术科研总入口，按任务组织论文写作、文献、审稿、绘图与汇报。"
-  default_prompt: "请使用 $nature-academic 处理我提供的材料，并说明结果与验证情况。"
-  display_name: "Nature 学术科研"

@@ -1,5 +1,5 @@
 {
-  "$comment": "Upstream GitHub repositories auto-synced into Xing-3721/X by .github/workflows/sync-upstreams.yml. Local-only skills not listed here (e.g. nature-academic, brainstorming) are never overwritten.",
+  "$comment": "Upstream GitHub repositories auto-synced into Xing-3721/X by .github/workflows/sync-upstreams.yml. All skills are tracked against verified upstream sources.",
   "max_total_mb": 480,
   "max_file_mb": 50,
   "sources": [
@@ -12,7 +12,7 @@
       "target_dir": ".",
       "exclude": [],
       "enabled": true,
-      "note": "Syncs all skills/nature-* folders into repo root; leaves local-only nature-academic untouched."
+      "note": "Syncs all skills/nature-* folders into repo root."
     },
     {
       "id": "comsol-multiphysics",
@@ -196,6 +196,17 @@
       "target": "scientific-toolkit-skill",
       "exclude": [],
       "enabled": true
+    },
+    {
+      "id": "brainstorming",
+      "repo": "dazuck/claude-code-skills",
+      "branch": "main",
+      "mode": "single_skill",
+      "source_path": "skills/brainstorming",
+      "target": "brainstorming",
+      "exclude": [],
+      "enabled": true,
+      "note": "Original upstream repository (archived) for brainstorming/SKILL.md."
     }
   ]
 }
