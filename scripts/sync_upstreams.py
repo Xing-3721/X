@@ -86,9 +86,11 @@ def copy_clean_tree(src: Path, dst: Path, exclude_prefixes: list[str]) -> int:
     return copied
 
 
-def clone_upstream(repo: str, branch: str, source_path: str, exclude: list[str], workdir: Path) -> Path:
+def clone_upstream(
+    sid: str, repo: str, branch: str, source_path: str, exclude: list[str], workdir: Path
+) -> Path:
     url = f"https://github.com/{repo}.git"
-    clone_dir = workdir / repo.replace("/", "__")
+    clone_dir = workdir / f"{sid}__{repo.replace('/', '__')}"
     norm_src = normalize_rel(source_path)
 
     use_sparse = norm_src not in ("", ".") or bool(exclude)
@@ -132,7 +134,7 @@ def sync_source(source: dict, workdir: Path) -> tuple[str, str]:
     source_path = source.get("source_path", ".")
     exclude = source.get("exclude", [])
 
-    src_root = clone_upstream(repo, branch, source_path, exclude, workdir)
+    src_root = clone_upstream(sid, repo, branch, source_path, exclude, workdir)
     if not src_root.exists():
         raise FileNotFoundError(f"source_path '{source_path}' not found in {repo}@{branch}")
 

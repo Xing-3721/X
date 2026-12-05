@@ -1,5 +1,5 @@
 {
-  "$comment": "Upstream GitHub repositories auto-synced into Xing-3721/X by .github/workflows/sync-upstreams.yml. Local-only skills not listed here are never overwritten.",
+  "$comment": "Upstream GitHub repositories auto-synced into Xing-3721/X by .github/workflows/sync-upstreams.yml. Local-only skills not listed here (e.g. nature-academic, brainstorming) are never overwritten.",
   "max_total_mb": 480,
   "max_file_mb": 50,
   "sources": [
@@ -12,7 +12,7 @@
       "target_dir": ".",
       "exclude": [],
       "enabled": true,
-      "note": "Syncs all skills/nature-* folders into repo root; leaves local-only skills untouched."
+      "note": "Syncs all skills/nature-* folders into repo root; leaves local-only nature-academic untouched."
     },
     {
       "id": "comsol-multiphysics",
@@ -94,6 +94,106 @@
       "mode": "single_skill",
       "source_path": "skills/scientific-slides",
       "target": "scientific-slides",
+      "exclude": [],
+      "enabled": true
+    },
+    {
+      "id": "anti-defensive-writing",
+      "repo": "Adkid-Zephyr/anti-defensive-writing-Skill",
+      "branch": "main",
+      "mode": "single_skill",
+      "source_path": "skills/anti-defensive-writing",
+      "target": "anti-defensive-writing",
+      "exclude": [],
+      "enabled": true
+    },
+    {
+      "id": "chinese-report-skill",
+      "repo": "xiaopang2085/Chinese_report_skill",
+      "branch": "main",
+      "mode": "single_skill",
+      "source_path": ".",
+      "target": "chinese-report-skill",
+      "exclude": [],
+      "enabled": true
+    },
+    {
+      "id": "code-review",
+      "repo": "mattpocock/skills",
+      "branch": "main",
+      "mode": "single_skill",
+      "source_path": "skills/engineering/code-review",
+      "target": "code-review",
+      "exclude": [],
+      "enabled": true
+    },
+    {
+      "id": "diagnosing-bugs",
+      "repo": "mattpocock/skills",
+      "branch": "main",
+      "mode": "single_skill",
+      "source_path": "skills/engineering/diagnosing-bugs",
+      "target": "diagnosing-bugs",
+      "exclude": [],
+      "enabled": true
+    },
+    {
+      "id": "handoff",
+      "repo": "mattpocock/skills",
+      "branch": "main",
+      "mode": "single_skill",
+      "source_path": "skills/productivity/handoff",
+      "target": "handoff",
+      "exclude": [],
+      "enabled": true
+    },
+    {
+      "id": "tdd",
+      "repo": "mattpocock/skills",
+      "branch": "main",
+      "mode": "single_skill",
+      "source_path": "skills/engineering/tdd",
+      "target": "tdd",
+      "exclude": [],
+      "enabled": true
+    },
+    {
+      "id": "data-visualization",
+      "repo": "anthropics/knowledge-work-plugins",
+      "branch": "main",
+      "mode": "single_skill",
+      "source_path": "data/skills/data-visualization",
+      "target": "data-visualization",
+      "exclude": [],
+      "enabled": true
+    },
+    {
+      "id": "ponytail",
+      "repo": "DietrichGebert/ponytail",
+      "branch": "main",
+      "mode": "single_skill",
+      "source_path": "skills/ponytail",
+      "target": "ponytail",
+      "exclude": [],
+      "enabled": true
+    },
+    {
+      "id": "research-proposal",
+      "repo": "luwill/research-skills",
+      "branch": "main",
+      "mode": "single_skill",
+      "source_path": "research-proposal",
+      "target": "research-proposal",
+      "exclude": [],
+      "enabled": true
+    },
+    {
+      "id": "scientific-toolkit-skill",
+      "repo": "zLanqing/codex-claude-academic-skills",
+      "branch": "main",
+      "mode": "single_skill",
+      "source_path": "scientific-toolkit-skill",
+      "target": "scientific-toolkit-skill",
       "exclude": [],
       "enabled": true
     }
