@@ -1,0 +1,13 @@
+interface:
+  display_name: Origin 2024 科研作图
+  short_description: "从实验或仿真数据生成规范、可复核的 Origin 科研图。"
+  default_prompt: 使用 $origin-2024-scientific-plotting 将这份实验数据制作成适合论文的科研图。
+  icon_small: assets/icon.svg
+  icon_large: assets/icon.svg
+policy:
+  products:
+  - chatgpt
+  - codex
+  - api
+  - atlas
+  allow_implicit_invocation: true

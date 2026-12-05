@@ -1,0 +1,15 @@
+# Python caches
+__pycache__/
+*.py[cod]
+
+# OS metadata
+.DS_Store
+Thumbs.db
+
+# Local secrets
+.env
+.env.local
+.env.*.local
+
+# Oversized third-party COMSOL PDF manuals (>512 MB limit in CC Switch)
+comsol-multiphysics/scripts/comsol_mcp_runtime/pdf/
