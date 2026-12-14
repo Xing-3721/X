@@ -32,6 +32,119 @@ view = drawing.CreateDrawViewFromModelView3(
 | `*Trimetric` | 三等轴测 |
 | `*Dimetric` | 二等轴测 |
 
+> **本地化界面（如中文 SolidWorks）**：`CreateDrawViewFromModelView3` 只接受本地化
+> 视图名。中文 SW2026 真机确认 `*Front/*Top/*Isometric` 等英文名返回 `None`，可用名为
+> `*前视/*后视/*上视/*下视/*左视/*右视/*等轴测`。工作流会按候选名逐个回退
+> （`VIEW_CREATE_NAME_ALIASES`），失败时返回 `attempted_names` 便于排查。
+
+### 视图集与剖视/局部视图
+
+`DrawingSpec.views` 不再局限于三视图：`front` 必需，`top/bottom/left/right/isometric`
+可任意组合（2–6 个标准视图）。布局按第一角/第三角自动决定俯视、仰视、左视、右视
+所在的行列，轴测图固定放在右下角空位；全部视图必须回读成功，否则整次生成失败并
+返回 `DRAWING_VIEW_READBACK_INCOMPLETE`。
+
+```python
+# 剖视：必须先用 ActivateView 激活基础视图，InsertSketch 才会进入视图自带草图。
+drawing.ClearSelection2(True)
+drawing.ActivateView(baseViewName)
+drawing.SketchManager.InsertSketch(True)          # SW2026 成功返回 None
+segment = drawing.SketchManager.CreateLine(x1, y1, 0, x2, y2, 0)
+drawing.SketchManager.InsertSketch(True)          # 退出草图
+drawing.ClearSelection2(True)
+segment.Select4(False, empty_dispatch_variant())  # 用实体对象自身选中剖切线
+view = drawing.CreateSectionViewAt5(x, y, 0, "A", options, None, 0)
+
+# 局部放大：同样先画圆（CreateCircleByRadius）并选中。
+circle = drawing.SketchManager.CreateCircleByRadius(cx, cy, 0, radius)
+drawing.ClearSelection2(True)
+circle.Select4(False, empty_dispatch_variant())
+view = drawing.CreateDetailViewAt4(
+    x, y, 0,                 # 放置位置（图纸坐标，米）
+    style,                   # 0=标准 1=断裂 2=轮廓 3=圆 4=矩形
+    scale1, scale2,          # 必须都为正数；历史封装传 0 必然失败
+    label,                   # 视图标签
+    showType,                # 0=轮廓 1=圆 2=不显示
+    True,                    # fullOutline
+    False, False,            # jaggedOutline, noOutline
+    1                        # shapeIntensity
+)
+```
+
+SW2026 真机确认的三条硬约束：
+
+1. **必须 `ActivateView` 激活基础视图**。用 `SelectByID2(name,"DRAWINGVIEW")` 再
+   `InsertSketch` 会新建图纸级草图，剖切线因此不被识别，`CreateSectionViewAt5`
+   返回 `None`；`ActivateView` 后 `InsertSketch` 编辑的是视图自有草图
+   （`IView::GetSketch`）。
+2. **剖切线/局部圆必须用实体对象自身选中**。退出视图草图后 SolidWorks 会自动选中
+   父视图；`SelectByID2("Line1@草图1","SKETCHSEGMENT",...)` 对视图草图线段返回
+   `False`，须先 `ClearSelection2(True)`，再对 `CreateLine`/`CreateCircleByRadius`
+   返回的实体调用 `Select4(False, callout)`（选中类型 10，名称“直线1/圆弧1”）。
+3. **草图坐标是视图局部坐标**（原点为视图中心），不是图纸坐标；`positionMm`
+   才是图纸坐标。`create_auxiliary_views` 按父视图草图的实际坐标变换和比例，将 `lineMm/centerMm/radiusMm` 换算为视图局部尺寸。
+
+剖视 `options` 位：`1=不旋转对齐`、`2=偏移剖`、`4=反向`；`CreateSectionViewAt5`
+共 7 个参数，`CreateDetailViewAt4` 共 12 个参数。两者都必须回读 `IView.Type`
+（剖视=2，局部=3），返回对象类型不符即视为失败。`options`/`depth` 取值（0/32、
+0/0.02 等）均已验证可用，不是失败原因。
+
+`DrawingSpec` 中的结构化请求字段：
+
+```json
+{
+  "views": {
+    "front": {},
+    "sections": [{"id": "S1", "baseView": "front", "label": "A", "lineMm": [0, 10, 120, 10], "flip": false, "notAligned": false}],
+    "details": [{"id": "D1", "baseView": "front", "label": "B", "centerMm": [60, 40], "radiusMm": 8, "scale": "2:1", "style": 0, "showType": 1}]
+  }
+}
+```
+
+省略 `lineMm`/`centerMm`/`radiusMm`/`positionMm` 时由实现按基础视图包围盒推导，
+并在结果 `auxiliaryViews[].derived` 中列出推导字段；显式值一律以毫米为单位并经过
+Schema 与能力预检双重校验。
+
+> **视图局部坐标直连（画布出品）**：应用内画布（`_FACEID` 身份 GLB）拖出的剖切线
+> 使用视图局部坐标（原点=视图中心），应以 `lineMmLocal`（4 元数组）声明剖视、
+> `centerMmLocal`（2 元数组）声明局部圆，工作流会跳过按基础视图中心的换算直接使用；
+> 结果 `derived` 标记 `explicit_view_local`。图纸毫米坐标仍用 `lineMm`/`centerMm`。
+> SW2026 真机已验证：画布剖切线 → `lineMmLocal` → 生成 `剖面视图 A-A`（Type=2）并导出 PDF。
+
+### 实体身份与变更守护
+
+- `scripts/sw_identity.py`：导出面持久引用 ID（PID）、特征/曲面语义与逐面 GLB
+  （`<stem>.glb` + `<stem>.mapping.json`），供应用预览点选与身份追溯。
+  装配体支持顶层零件组件：PID 来自组件文档，几何按组件变换（SW ArrayData：
+  3x3 旋转 0..8 + 平移 9..11）变换到装配空间并记录 `component/componentPath`；
+  嵌套装配体按组件复合变换递归展开（单测覆盖；真机样例无嵌套）。
+  SW2026 齿轮箱真机验证 4402 面 / 16 组件与包围盒一致。
+  真机契约：PID 在 `ForceRebuild3`、参数修改与保存重开后稳定；基线必须在最终路径
+  重开后的文档上采集（SaveAs 到新路径后需关闭重开）；网格 `GetTessTriangles(True)`
+  为米制。
+- `scripts/sw_change_guard.py`：为零件 + DrawingSpec + 交付物建立快照，按面 PID
+  对比新旧模型，输出受影响的孔/视图/交付物与原因（`HOLE_CHANGED`、`FACE_REMOVED`
+  等），全部标记人工复核。
+- `scripts/drawing_diff.py`：对两版 `inspect_drawing_structure` 结果做结构 Diff
+  （视图/尺寸/注释的增删改与位置变化），输出 JSON 与中文 Markdown 摘要。
+- `scripts/drawing_pdf_diff.py`：PDF 视觉 Diff（PyMuPDF + Pillow），逐页栅格化、
+  区块差异与红 overlay/左右对照图，输出 `overlayImage`/`sideBySideImage` 供人工复核；
+  同时抽取文字层做行级 `textChanges`（新增/删除文字，`textSummary` 汇总）。
+- `scripts/sw_preview_bundle.py`：一次导出 `<stem>.glb` + `<stem>.mapping.json` +
+  `<stem>.preview.json`（`identityMapping` 预置），应用 CadPreview 可直接启用
+  面拾取、剖切工具与变更影响面板。应用执行器会在 SolidWorks 已运行且存在
+  `.sldprt/.sldasm` 产物时自动调用（`CAD_STUDIO_IDENTITY_PREVIEW=0` 可关闭；
+  任务级 `uiConfig.identityPreview=false` / `identityPreviewMaxParts` 覆盖默认；失败只记风险）。
+- `scripts/sw_regen_guard.py`：变更闭环——快照对比 →（仅模型变化时）重生成图纸 →
+  结构 Diff + PDF Diff（像素 + 文字层）→ 生成 `*.review.json` 逐项复核包与
+  `*.snapshot.next.json` 新基线。复核包不会自动通过 Reviewer Gate，必须人工确认后
+  才能交付。模型改名/另存会报 `MODEL_PATH_CHANGED` 并按几何签名匹配，不会全量误报。
+- **尺寸精确绑定**：`requiredDimensions[]` 可声明 `holeId`；快照固化
+  `holeRequirements`（id/直径/位置）与尺寸语义，孔变化按 XY/直径匹配孔 ID，输出
+  `affectedHoleIds` / `affectedDimensions`（reason=`holeId`）并进入复核包；未声明
+  `holeId` 的尺寸仍按视图级提示。应用预览的变更面板提供“重新生成受影响项”按钮，
+  通过本地 Agent 任务执行 `sw_regen_guard.py`。
+
 ### 设置视图比例
 
 ```python

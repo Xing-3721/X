@@ -27,6 +27,30 @@ PAPER_SIZES = {
 
 STANDARD_DRAWING_SCALES = (10.0, 5.0, 2.0, 1.0, 0.5, 0.2, 0.1, 0.05, 0.02, 0.01)
 
+# 通用生成器可自动布局的标准视图；isometric 只做轴测表达，不参与投影对齐。
+VIEW_KEYS = ("front", "top", "bottom", "left", "right", "isometric")
+VIEW_ORIENTATION_NAMES = {
+    "front": "*Front",
+    "top": "*Top",
+    "bottom": "*Bottom",
+    "left": "*Left",
+    "right": "*Right",
+    "isometric": "*Isometric",
+}
+# 本地化 SolidWorks（如中文界面）的 CreateDrawViewFromModelView3 只认本地视图名；
+# 中文 SW2026 真机确认 *Front/*Top/*Isometric 等英文名返回 None。
+VIEW_CREATE_NAME_ALIASES = {
+    "front": ("*前视",),
+    "top": ("*上视", "*俯视"),
+    "bottom": ("*下视", "*仰视"),
+    "left": ("*左视",),
+    "right": ("*右视",),
+    "isometric": ("*等轴测", "*轴测"),
+}
+# 等轴测包围盒：宽约为 (W+D)*cos30°，高约为 H+(W+D)*sin30°。
+ISO_WIDTH_FACTOR = 0.866
+ISO_HEIGHT_FACTOR = 0.5
+
 # SolidWorks.Interop.swconst.swAlignDimensionType_e（SW2026 Interop 反射确认）。
 ALIGN_DIMENSION_TYPES = {
     "auto_arrange": 0,
@@ -383,9 +407,48 @@ def select_drawing_template(candidates, *, paper_size="A3", require_gbt=True) ->
     }
 
 
+def _requested_view_keys(views):
+    """@brief 归一化请求的标准视图集合并校验主视图存在。"""
+    if views is None:
+        return ["front", "top", "right"]
+    keys = []
+    for item in views:
+        key = _normalise_orientation(item)
+        if key is None:
+            raise ValueError(f"未知的标准视图方向: {item}")
+        if key not in keys:
+            keys.append(key)
+    if "front" not in keys:
+        raise ValueError("工程图布局必须包含主视图 front")
+    return [key for key in VIEW_KEYS if key in keys]
+
+
+def _view_cells(projection):
+    """@brief 标准视图在 3x3 布局网格中的行列（行 0 在下，列 0 在左）。"""
+    if projection == "first_angle":
+        # GB/T 第一角：俯视在主视下方，仰视在上方；右视在主视左侧，左视在右侧。
+        cells = {"front": (1, 1), "top": (1, 0), "bottom": (1, 2), "right": (0, 1), "left": (2, 1)}
+    else:
+        cells = {"front": (1, 1), "top": (1, 2), "bottom": (1, 0), "right": (2, 1), "left": (0, 1)}
+    cells["isometric"] = (2, 0)
+    return cells
+
+
+def _view_cell_size(key, width, height, depth):
+    """@brief 视图在比例 1 时的外包尺寸（米）。"""
+    if key in ("top", "bottom"):
+        return width, depth
+    if key in ("left", "right"):
+        return depth, height
+    if key == "isometric":
+        return (width + depth) * ISO_WIDTH_FACTOR, height + (width + depth) * ISO_HEIGHT_FACTOR
+    return width, height
+
+
 def plan_standard_view_layout(
     model_size_m,
     *,
+    views=None,
     paper_size="A3",
     projection="third_angle",
     requested_scale=None,
@@ -393,8 +456,9 @@ def plan_standard_view_layout(
     gap_m=0.018,
     title_block_width_m=0.180,
     title_block_height_m=0.055,
+    annotation_clearance_m=0.0,
 ) -> dict:
-    """@brief 为三视图计算不会侵入标题栏的自适应或指定比例布局。"""
+    """@brief 为请求的标准视图子集计算不会侵入标题栏的自适应或指定比例布局。"""
     paper_size = str(paper_size).upper()
     projection = str(projection).lower()
     if projection not in {"first_angle", "third_angle"}:
@@ -408,19 +472,37 @@ def plan_standard_view_layout(
         raise ValueError("model_size_m 必须包含三个米制外形尺寸") from exc
     if min(width, height, depth) <= 0 or not all(math.isfinite(item) for item in (width, height, depth)):
         raise ValueError("模型外形尺寸必须为有限正数")
+    requested = _requested_view_keys(views)
 
     sheet_width = spec["width_m"]
     sheet_height = spec["height_m"]
-    working_left = margin_m
-    working_bottom = margin_m + title_block_height_m + gap_m
-    working_right = sheet_width - margin_m
-    working_top = sheet_height - margin_m
+    working_left = margin_m + annotation_clearance_m
+    working_bottom = margin_m + title_block_height_m + gap_m + annotation_clearance_m
+    working_right = sheet_width - margin_m - annotation_clearance_m
+    working_top = sheet_height - margin_m - annotation_clearance_m
     available_width = working_right - working_left
     available_height = working_top - working_bottom
-    raw_scale = min(
-        (available_width - gap_m) / (width + depth),
-        (available_height - gap_m) / (height + depth),
-    )
+
+    cells = _view_cells(projection)
+    sizes = {key: _view_cell_size(key, width, height, depth) for key in requested}
+    columns = sorted({cells[key][0] for key in requested})
+    rows = sorted({cells[key][1] for key in requested})
+    column_widths = {
+        column: max(sizes[key][0] for key in requested if cells[key][0] == column)
+        for column in columns
+    }
+    row_heights = {
+        row: max(sizes[key][1] for key in requested if cells[key][1] == row)
+        for row in rows
+    }
+    sum_widths = sum(column_widths.values())
+    sum_heights = sum(row_heights.values())
+    gaps_width = gap_m * (len(columns) - 1)
+    gaps_height = gap_m * (len(rows) - 1)
+    # 视图间距按图纸毫米固定，不随比例缩放；可用尺寸先扣除间距再求解比例。
+    content_width = sum_widths + gaps_width
+    content_height = sum_heights + gaps_height
+    raw_scale = min((available_width - gaps_width) / sum_widths, (available_height - gaps_height) / sum_heights)
     if raw_scale <= 0:
         return {
             "status": "blocked",
@@ -470,35 +552,39 @@ def plan_standard_view_layout(
                 "error_code": "DRAWING_SCALE_DOES_NOT_FIT",
             }
 
-    front_w, front_h = width * scale, height * scale
-    top_w, top_h = width * scale, depth * scale
-    right_w, right_h = depth * scale, height * scale
-    layout_w = front_w + gap_m + right_w
-    layout_h = front_h + gap_m + top_h
-    origin_x = working_left + max(0.0, (available_width - layout_w) / 2.0)
-    origin_y = working_bottom + max(0.0, (available_height - layout_h) / 2.0)
+    layout_width = sum_widths * scale + gaps_width
+    layout_height = sum_heights * scale + gaps_height
+    origin_x = working_left + max(0.0, (available_width - layout_width) / 2.0)
+    origin_y = working_bottom + max(0.0, (available_height - layout_height) / 2.0)
 
-    def view_record(name, left, bottom, view_width, view_height):
+    column_left = {}
+    cursor = origin_x
+    for column in columns:
+        column_left[column] = cursor
+        cursor += column_widths[column] * scale + gap_m
+    row_bottom = {}
+    cursor = origin_y
+    for row in rows:
+        row_bottom[row] = cursor
+        cursor += row_heights[row] * scale + gap_m
+
+    def view_record(key, left, bottom, view_width, view_height):
         """@brief 创建单个视图的中心点与边界框记录。"""
         return {
-            "name": name,
+            "name": VIEW_ORIENTATION_NAMES[key],
+            "view_key": key,
             "center": [left + view_width / 2.0, bottom + view_height / 2.0],
             "box": {"left": left, "bottom": bottom, "right": left + view_width, "top": bottom + view_height},
         }
 
-    if projection == "first_angle":
-        # GB/T 第一角投影：俯视在主视下方，右视在主视左侧。
-        views = [
-            view_record("*Front", origin_x + right_w + gap_m, origin_y + top_h + gap_m, front_w, front_h),
-            view_record("*Top", origin_x + right_w + gap_m, origin_y, top_w, top_h),
-            view_record("*Right", origin_x, origin_y + top_h + gap_m, right_w, right_h),
-        ]
-    else:
-        views = [
-            view_record("*Front", origin_x, origin_y, front_w, front_h),
-            view_record("*Top", origin_x, origin_y + front_h + gap_m, top_w, top_h),
-            view_record("*Right", origin_x + front_w + gap_m, origin_y, right_w, right_h),
-        ]
+    views = []
+    for key in requested:
+        column, row = cells[key]
+        view_width = sizes[key][0] * scale
+        view_height = sizes[key][1] * scale
+        left = column_left[column] + (column_widths[column] * scale - view_width) / 2.0
+        bottom = row_bottom[row] + (row_heights[row] * scale - view_height) / 2.0
+        views.append(view_record(key, left, bottom, view_width, view_height))
     title_box = {
         "left": sheet_width - margin_m - title_block_width_m,
         "bottom": margin_m,
@@ -509,7 +595,9 @@ def plan_standard_view_layout(
         "status": "pass",
         "paper_size": paper_size,
         "projection": projection,
+        "requested_views": requested,
         "gap_m": gap_m,
+        "annotation_clearance_m": annotation_clearance_m,
         "sheet": {"width_m": sheet_width, "height_m": sheet_height},
         "working_area": {"left": working_left, "bottom": working_bottom, "right": working_right, "top": working_top},
         "title_block_box": title_box,
@@ -570,20 +658,31 @@ def _apply_view_layout(view, item, numerator, denominator) -> dict:
 
 
 def _normalise_orientation(value):
-    """@brief 将 SolidWorks 标准视图方向统一为 front/top/right 键。"""
+    """@brief 将 SolidWorks 标准视图方向统一为 front/top/bottom/left/right/isometric 键。"""
     compact = re.sub(r"[^a-z\u4e00-\u9fff]", "", str(value or "").casefold())
     aliases = {
         "front": "front",
         "top": "top",
+        "bottom": "bottom",
+        "left": "left",
         "right": "right",
+        "isometric": "isometric",
         "frontview": "front",
         "topview": "top",
+        "bottomview": "bottom",
+        "leftview": "left",
         "rightview": "right",
+        "isometricview": "isometric",
         "前视": "front",
         "主视": "front",
         "上视": "top",
         "俯视": "top",
+        "仰视": "bottom",
+        "下视": "bottom",
+        "左视": "left",
         "右视": "right",
+        "轴测": "isometric",
+        "等轴测": "isometric",
     }
     return aliases.get(compact)
 
@@ -617,11 +716,12 @@ def _set_view_center(view, center) -> list[float]:
 
 
 def _refine_standard_view_spacing(view_objects, view_records, projection, gap_m=0.018) -> dict:
-    """@brief 根据 SolidWorks 实际视图边界消除三视图之间的确认重叠。"""
-    required = {"front", "top", "right"}
-    if set(view_objects) < required:
+    """@brief 根据 SolidWorks 实际视图边界消除投影视图之间的确认重叠。"""
+    aligned = {"front", "top", "bottom", "left", "right"}
+    present = aligned & set(view_objects)
+    if "front" not in present:
         return {"status": "review_required", "method": "native_outline", "adjustments": [], "error_code": "DRAWING_VIEW_OUTLINES_INCOMPLETE"}
-    boxes = {key: _normalise_box(_safe_member(view, "GetOutline")) for key, view in view_objects.items()}
+    boxes = {key: _normalise_box(_safe_member(view_objects[key], "GetOutline")) for key in present}
     if any(box is None for box in boxes.values()):
         return {"status": "review_required", "method": "native_outline", "adjustments": [], "error_code": "DRAWING_VIEW_OUTLINES_INCOMPLETE"}
     try:
@@ -629,12 +729,12 @@ def _refine_standard_view_spacing(view_objects, view_records, projection, gap_m=
     except (TypeError, ValueError):
         gap = 0.018
     records = {item["name"]: item for item in view_records}
-    names = {"front": "*Front", "top": "*Top", "right": "*Right"}
+    names = {key: VIEW_ORIENTATION_NAMES[key] for key in present}
     adjustments = []
 
-    def move_if_needed(axis, orientation, target_value):
-        current_box = boxes[orientation]
-        current_center = _view_position(view_objects[orientation])
+    def move_if_needed(axis, key, target_value):
+        current_box = boxes[key]
+        current_center = _view_position(view_objects[key])
         if current_center is None:
             return
         delta = float(target_value) - current_center[axis]
@@ -642,29 +742,35 @@ def _refine_standard_view_spacing(view_objects, view_records, projection, gap_m=
             return
         new_center = list(current_center)
         new_center[axis] = float(target_value)
-        actual_center = _set_view_center(view_objects[orientation], new_center)
-        moved_box = _normalise_box(_safe_member(view_objects[orientation], "GetOutline"))
-        boxes[orientation] = moved_box or current_box
-        record = records.get(names[orientation])
+        actual_center = _set_view_center(view_objects[key], new_center)
+        moved_box = _normalise_box(_safe_member(view_objects[key], "GetOutline"))
+        boxes[key] = moved_box or current_box
+        record = records.get(names[key])
         if record is not None:
             record["center"] = list(actual_center)
             record["actual_center"] = list(actual_center)
             record["layout_refined_from_native_outline"] = True
-        adjustments.append({"view": names[orientation], "axis": "x" if axis == 0 else "y", "delta_m": delta, "center": list(actual_center)})
+        adjustments.append({"view": names[key], "axis": "x" if axis == 0 else "y", "delta_m": delta, "center": list(actual_center)})
 
     front = boxes["front"]
-    right = boxes["right"]
-    top = boxes["top"]
-    right_width = right["right"] - right["left"]
-    top_height = top["top"] - top["bottom"]
-    if projection == "first_angle":
-        right_target_x = front["left"] - gap - right_width / 2.0
-        top_target_y = front["bottom"] - gap - top_height / 2.0
-    else:
-        right_target_x = front["right"] + gap + right_width / 2.0
-        top_target_y = front["top"] + gap + top_height / 2.0
-    move_if_needed(0, "right", right_target_x)
-    move_if_needed(1, "top", top_target_y)
+    for key in ("right", "left"):
+        if key not in boxes:
+            continue
+        width = boxes[key]["right"] - boxes[key]["left"]
+        if projection == "first_angle":
+            target_x = front["left"] - gap - width / 2.0 if key == "right" else front["right"] + gap + width / 2.0
+        else:
+            target_x = front["right"] + gap + width / 2.0 if key == "right" else front["left"] - gap - width / 2.0
+        move_if_needed(0, key, target_x)
+    for key in ("top", "bottom"):
+        if key not in boxes:
+            continue
+        height = boxes[key]["top"] - boxes[key]["bottom"]
+        if projection == "first_angle":
+            target_y = front["bottom"] - gap - height / 2.0 if key == "top" else front["top"] + gap + height / 2.0
+        else:
+            target_y = front["top"] + gap + height / 2.0 if key == "top" else front["bottom"] - gap - height / 2.0
+        move_if_needed(1, key, target_y)
     return {
         "status": "pass",
         "method": "native_outline",
@@ -711,52 +817,121 @@ def _map_native_standard_views(views):
         })
         if orientation and orientation not in by_orientation:
             by_orientation[orientation] = view
-    if set(by_orientation) >= {"front", "top", "right"}:
-        return by_orientation, diagnostics, "orientation_name"
+    mapping = dict(by_orientation)
+    if {"front", "top", "right"} <= set(mapping):
+        return mapping, diagnostics, "orientation_name"
 
     positioned = [(view, _view_position(view), _safe_member(view, "GetBaseView")) for view in views]
     positioned = [item for item in positioned if item[1] is not None]
-    if len(positioned) >= 3:
-        base_candidates = [item for item in positioned if item[2] is None]
-        known_front = by_orientation.get("front")
-        front = next((item for item in positioned if item[0] is known_front), None)
-        front = front or min(base_candidates or positioned, key=lambda item: item[1][0] + item[1][1])
-        remaining = [item for item in positioned if item[0] is not front[0]]
-        # 第一角俯视图在下、右视图在左；不能以最大 y/x 判定方向。
+    if len(positioned) >= 2:
+        front = next((item for item in positioned if item[0] is mapping.get("front")), None)
+        if front is None:
+            base_candidates = [item for item in positioned if item[2] is None]
+            front = min(base_candidates or positioned, key=lambda item: item[1][0] + item[1][1])
+            mapping.setdefault("front", front[0])
+        used = set(map(id, mapping.values()))
+        remaining = [item for item in positioned if id(item[0]) not in used]
+        # 第一角俯视图在下、右视图在左；不能以最大 y/x 判定方向，只凭与主视图的轴对齐关系。
         tops = [item for item in remaining if abs(item[1][0] - front[1][0]) <= 1e-5 and abs(item[1][1] - front[1][1]) > 1e-5]
         rights = [item for item in remaining if abs(item[1][1] - front[1][1]) <= 1e-5 and abs(item[1][0] - front[1][0]) > 1e-5]
-        if len(tops) == len(rights) == 1:
-            top, right = tops[0], rights[0]
-            return {"front": front[0], "top": top[0], "right": right[0]}, diagnostics, "base_and_position"
-    return by_orientation, diagnostics, "unresolved"
+        filled = False
+        if "top" not in mapping and len(tops) == 1:
+            mapping["top"] = tops[0][0]
+            filled = True
+        if "right" not in mapping and len(rights) == 1:
+            mapping["right"] = rights[0][0]
+            filled = True
+        if filled:
+            return mapping, diagnostics, "base_and_position"
+    return mapping, diagnostics, "orientation_name" if mapping else "unresolved"
 
 
 def _map_standard_views_from_sheet_views(sheet_views):
-    """@brief 从整张图纸视图中筛出并映射前、俯、右三个标准视图。"""
-    oriented_fronts = [
+    """@brief 优先回读自动主视的关联投影，再按模型方向和图纸位置识别其他标准视图。"""
+    from scripts.sw_drawing_views import STANDARD_ROLES
+
+    standard_views = [
         view for view in sheet_views
-        if _normalise_orientation(_safe_member(view, "GetOrientationName", default="")) == "front"
+        if _safe_member(view, "Type", default=None) not in (2, 3)
     ]
-    base_candidates = oriented_fronts or [
-        view for view in sheet_views
-        if _safe_member(view, "Type", default=None) == 7 and _safe_member(view, "GetBaseView") is None
-    ]
-    standard_candidates = [*base_candidates, *[
-        view for view in sheet_views if _safe_member(view, "Type", default=None) == 4
-    ]]
-    return _map_native_standard_views(standard_candidates)
+    by_name = {_safe_member(view, "Name"): view for view in standard_views}
+    named = {role: by_name[name] for role, name in STANDARD_ROLES.items() if name in by_name}
+    if len(named) == len(standard_views) and _safe_member(named.get("front"), "Type") == 7 and all(
+        _safe_member(named[role], "Type") == 4
+        and _safe_member(_safe_member(named[role], "GetBaseView"), "Name") == STANDARD_ROLES["front"]
+        for role in named.keys() - {"front", "isometric"}
+    ):
+        return named, [], "linked_standard_views"
+    return _map_native_standard_views(standard_views)
+
+
+def _create_oriented_standard_views(drawing_model, source_path, layout, main_view_selection):
+    """以选出的主视方向建立实际的原生投影视图。"""
+    from scripts.sw_drawing_views import STANDARD_ROLES, verify_projected_views
+
+    items = {_normalise_orientation(item["name"]): item for item in layout["views"]}
+    numerator, denominator = layout["scale_ratio"]
+    name = main_view_selection["selected"]["modelViewName"]
+    center = items["front"]["center"]
+    front = get_com_member(drawing_model, "CreateDrawViewFromModelView3", source_path, name, *center, 0.0)
+    if front is None or not get_com_member(front, "SetName2", STANDARD_ROLES["front"]):
+        raise RuntimeError("无法以选中的模型方向创建主视图")
+    if not get_com_member(front, "SetDisplayMode3", False, 2, False, True):
+        raise RuntimeError("无法设置主视图消隐线模式")
+    objects = {"front": front}
+    records = [_apply_view_layout(front, items["front"], numerator, denominator)]
+    extension = get_com_member(drawing_model, "Extension")
+    for role, item in items.items():
+        if role == "front":
+            continue
+        get_com_member(drawing_model, "ClearSelection2", True)
+        if role == "isometric":
+            view, _ = _create_named_model_view(drawing_model, source_path, item)
+        else:
+            front_name = STANDARD_ROLES["front"]
+            if not get_com_member(drawing_model, "ActivateView", front_name) or not get_com_member(
+                extension, "SelectByID2", front_name, "DRAWINGVIEW", 0.0, 0.0, 0.0, False, 0, create_empty_dispatch_variant(), 0,
+            ):
+                raise RuntimeError("不能激活并选中主视图")
+            view = get_com_member(drawing_model, "CreateUnfoldedViewAt3", *item["center"], 0.0, False)
+        if view is None or not get_com_member(view, "SetName2", STANDARD_ROLES[role]):
+            raise RuntimeError(f"无法创建 {role} 原生视图")
+        objects[role] = view
+        records.append(_apply_view_layout(view, item, numerator, denominator))
+    get_com_member(drawing_model, "ClearSelection2", True)
+    get_com_member(drawing_model, "ForceRebuild3", False)
+    spacing = _refine_standard_view_spacing(objects, records, layout["projection"], gap_m=layout["gap_m"])
+    if "isometric" in objects:
+        _refine_isometric_position(objects, records, layout)
+    verify_projected_views(objects, main_view_selection, layout["projection"])
+    return {"status": "pass", "views": records, "backend": "oriented_native_projection", "spacing": spacing,
+            "manual_review_required": True}
+
+
+def _create_named_model_view(drawing_model, part_path, item):
+    view_key = item.get("view_key") or _normalise_orientation(item["name"])
+    attempted = []
+    for name in dict.fromkeys((item["name"], *VIEW_CREATE_NAME_ALIASES.get(view_key, ()))):
+        attempted.append(name)
+        view = drawing_model.CreateDrawViewFromModelView3(part_path, name, *item["center"], 0)
+        if view is not None:
+            return view, attempted
+    return None, attempted
 
 
 def create_adaptive_standard_views(drawing_model, part_path, layout) -> dict:
-    """@brief 按预先计算的布局创建前、俯、右三个真实工程图视图。"""
+    """@brief 按预先计算的布局创建请求的标准视图（含轴测，可选任意投影视图子集）。"""
     created = []
     view_objects = {}
     numerator, denominator = layout.get("scale_ratio") or _scale_ratio(layout["scale"])
+    requested_keys = [item.get("view_key") or _normalise_orientation(item["name"]) for item in layout.get("views", [])]
+    # CreateDrawViewFromModelView3 在中文界面只接受本地化视图名，按候选名逐个回退。
+    # 原生三视图回退只能覆盖前/俯/右；其它视图集必须由逐视图 API 创建。
+    native_fallback_supported = set(requested_keys) <= {"front", "top", "right"}
     for item in layout.get("views", []):
-        center = item["center"]
-        view = drawing_model.CreateDrawViewFromModelView3(part_path, item["name"], center[0], center[1], 0)
+        view, attempted = _create_named_model_view(drawing_model, part_path, item)
         if view is None:
-            if not created:
+            if not created and native_fallback_supported:
                 projection = str(layout.get("projection", "third_angle")).lower()
                 # 部分 SolidWorks 版本（包括当前 SW2026 COM 代理）没有
                 # CreateFirstAngleViews2。先用可用的原生三视图 API 建立视图，
@@ -778,11 +953,11 @@ def create_adaptive_standard_views(drawing_model, part_path, layout) -> dict:
                     _safe_member(drawing_model, "GraphicsRedraw2")
                     native_views = _collect_drawing_views(drawing_model)
                     by_orientation, diagnostics, mapping_method = _map_native_standard_views(native_views)
-                    expected = {"front": "*Front", "top": "*Top", "right": "*Right"}
+                    expected = {key: VIEW_ORIENTATION_NAMES[key] for key in requested_keys}
                     if set(by_orientation) >= set(expected):
                         layout_by_name = {entry["name"]: entry for entry in layout.get("views", [])}
                         try:
-                            for orientation in ("front", "top", "right"):
+                            for orientation in [key for key in VIEW_KEYS if key in expected]:
                                 view_objects[orientation] = by_orientation[orientation]
                                 created.append(
                                     _apply_view_layout(
@@ -845,6 +1020,7 @@ def create_adaptive_standard_views(drawing_model, part_path, layout) -> dict:
                 "status": "failed",
                 "stage": "create",
                 "views": created,
+                "attempted_names": attempted,
                 "retryable": True,
                 "error_code": "DRAWING_VIEW_CREATE_FAILED",
             }
@@ -939,14 +1115,134 @@ def add_view(drawing_model, part_path, view_name, x, y, scale=None):
     return view
 
 
-def add_section_view(drawing_model, x, y):
-    """在当前选择的剖切线位置创建剖视图"""
-    return drawing_model.CreateSectionViewAt5(x, y, 0, "", 0, None, 0)
+def add_section_view(drawing_model, x, y, label="A", *, options=0):
+    """@brief 在已选中的剖切线上创建剖视图；未选中剖切线时 SolidWorks 返回 None。"""
+    return drawing_model.CreateSectionViewAt5(float(x), float(y), 0.0, str(label), int(options), None, 0.0)
 
 
-def add_detail_view(drawing_model, x, y, scale=2.0):
-    """创建局部放大视图"""
-    return drawing_model.CreateDetailViewAt4(x, y, 0, 0, scale, 0, "")
+def add_detail_view(drawing_model, x, y, *, label="A", scale=(2.0, 1.0), style=0, show_type=1, shape_intensity=1):
+    """@brief 在已选中的局部圆上创建局部放大视图。
+
+    SolidWorks API 实际签名为 12 参数；历史封装只传了 7 个，Scale2 落到 0 必然失败。
+    """
+    return drawing_model.CreateDetailViewAt4(
+        float(x), float(y), 0.0, int(style), float(scale[0]), float(scale[1]), str(label),
+        int(show_type), True, False, False, int(shape_intensity),
+    )
+
+
+def _start_view_sketch(drawing_model, base_view_name):
+    """@brief 激活基础视图并进入视图自带草图。
+
+    SW2026 真机：SelectByID2(DRAWINGVIEW)+InsertSketch 会新建图纸级草图，
+    剖切线因此不被识别；必须用 ActivateView 激活视图，InsertSketch 才会
+    进入视图自有草图（IView::GetSketch）。
+    """
+    try:
+        drawing_model.ClearSelection2(True)
+    except Exception:
+        pass
+    if not get_com_member(drawing_model, "ActivateView", str(base_view_name)):
+        extension = get_com_member(drawing_model, "Extension")
+        callout = create_empty_dispatch_variant()
+        if not get_com_member(
+            extension, "SelectByID2", str(base_view_name), "DRAWINGVIEW", 0.0, 0.0, 0.0, False, 0, callout, 0
+        ):
+            raise RuntimeError(f"不能激活基础视图: {base_view_name}")
+    sketch_manager = get_com_member(drawing_model, "SketchManager")
+    # SW2026 真机 InsertSketch 成功时返回 None 而不是 True，不能按真值判断。
+    result = get_com_member(sketch_manager, "InsertSketch", True)
+    if result is False or _safe_member(sketch_manager, "ActiveSketch") is None:
+        raise RuntimeError("无法在基础视图上进入草图")
+    return sketch_manager
+
+
+def _finish_view_sketch(drawing_model, sketch_manager):
+    """@brief 退出视图草图并返回草图名。"""
+    sketch = _safe_member(sketch_manager, "ActiveSketch")
+    # SW2026 草图对象没有 GetName 返回值，Name 属性可用（如“草图1”）。
+    sketch_name = str(_safe_member(sketch, "Name", default="") or "")
+    if get_com_member(sketch_manager, "InsertSketch", True) is False:
+        raise RuntimeError("退出剖切/局部草图失败")
+    return sketch_name
+
+
+def _select_sketch_entity(drawing_model, entity):
+    """@brief 用实体对象自身选中剖切线/局部圆。
+
+    退出视图草图后 SolidWorks 会自动选中父视图；SelectByID2 对视图草图内的
+    线段无效（返回 False 且选择不变），必须清空选择后用实体自身的 Select4。
+    """
+    try:
+        drawing_model.ClearSelection2(True)
+    except Exception:
+        pass
+    if not get_com_member(entity, "Select4", False, create_empty_dispatch_variant()):
+        raise RuntimeError("剖切/局部草图实体未被选中")
+
+
+def _verify_drawing_view_type(view, expected_type, label):
+    """@brief 回读视图类型，避免把失败创建当成剖视/局部视图。"""
+    actual = get_com_member(view, "Type")
+    if actual is not None and int(actual) != int(expected_type):
+        raise RuntimeError(f"{label} 实际类型 {actual} 与期望 {expected_type} 不一致")
+
+
+def create_section_view(drawing_model, base_view_name, line_m, *, position_m, label="A", flip=False, not_aligned=False):
+    """@brief 在基础视图上绘制剖切线并创建原生剖视图。
+
+    line_m 是视图局部米制坐标（原点=视图中心，SW2026 实测）；position_m 是图纸坐标。
+    """
+    try:
+        x1, y1, x2, y2 = (float(value) for value in line_m)
+        px, py = (float(value) for value in position_m)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("剖切线/剖视图位置必须是米制数值") from exc
+    if math.isclose(x1, x2, abs_tol=1e-12) and math.isclose(y1, y2, abs_tol=1e-12):
+        raise ValueError("剖切线长度不能为零")
+    sketch_manager = _start_view_sketch(drawing_model, base_view_name)
+    try:
+        segment = get_com_member(sketch_manager, "CreateLine", x1, y1, 0.0, x2, y2, 0.0)
+        if segment is None:
+            raise RuntimeError("剖切线草图创建失败")
+    finally:
+        _finish_view_sketch(drawing_model, sketch_manager)
+    _select_sketch_entity(drawing_model, segment)
+    options = (4 if flip else 0) | (1 if not_aligned else 0)
+    view = add_section_view(drawing_model, px, py, label=label, options=options)
+    if view is None:
+        raise RuntimeError("剖视图创建失败：剖切线未被识别")
+    _verify_drawing_view_type(view, 2, "剖视图")
+    return view
+
+
+def create_detail_view(drawing_model, base_view_name, center_m, radius_m, *, position_m, label="A", scale=(2.0, 1.0), style=0, show_type=1):
+    """@brief 在基础视图上绘制局部圆并创建原生局部放大视图。
+
+    center_m 是视图局部米制坐标（原点=视图中心）；position_m 是图纸坐标。
+    """
+    try:
+        cx, cy = (float(value) for value in center_m)
+        px, py = (float(value) for value in position_m)
+        radius = float(radius_m)
+        numerator, denominator = (float(value) for value in scale)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("局部视图位置/半径/比例必须是数值") from exc
+    if radius <= 0 or numerator <= 0 or denominator <= 0:
+        raise ValueError("局部圆半径和比例必须为正数")
+    sketch_manager = _start_view_sketch(drawing_model, base_view_name)
+    try:
+        circle = get_com_member(sketch_manager, "CreateCircleByRadius", cx, cy, 0.0, radius)
+        if circle is None:
+            raise RuntimeError("局部放大圆草图创建失败")
+    finally:
+        _finish_view_sketch(drawing_model, sketch_manager)
+    _select_sketch_entity(drawing_model, circle)
+    view = add_detail_view(drawing_model, px, py, label=label, scale=(numerator, denominator), style=style, show_type=show_type)
+    if view is None:
+        raise RuntimeError("局部视图创建失败：局部圆未被识别")
+    _verify_drawing_view_type(view, 3, "局部视图")
+    return view
 
 
 def insert_dimensions(drawing_model, view=None):
@@ -1550,6 +1846,7 @@ def inspect_drawing_structure(drawing_model, *, paper_size_hint=None, title_bloc
         sheet_views = _as_sequence(_safe_member(sheet, "GetViews", default=[]))
         mapped_views, _, _ = _map_standard_views_from_sheet_views(sheet_views)
         semantic_by_object = {id(view): name for name, view in mapped_views.items()}
+        semantic_by_name = {_safe_member(view, "Name"): name for name, view in mapped_views.items()}
         for view in sheet_views:
             view_record = {
                 "sheet": str(sheet_name),
@@ -1560,6 +1857,14 @@ def inspect_drawing_structure(drawing_model, *, paper_size_hint=None, title_bloc
                 "scale": _safe_member(view, "ScaleRatio", default=None),
                 "box": _normalise_box(_safe_member(view, "GetOutline")),
             }
+            if view_record["type"] in (2, 3):
+                from scripts.sw_drawing_views import read_derived_view
+                try:
+                    evidence = read_derived_view(view)
+                    evidence["parentRole"] = semantic_by_name.get(evidence["parentName"])
+                    view_record.update(kind=evidence["kind"], label=evidence["label"], derivedView=evidence)
+                except Exception as error:
+                    view_record["derivedViewError"] = str(error)
             views.append(view_record)
             view_annotations = _collect_view_professional_annotations(view, view_record)
             for key, records in view_annotations.items():
@@ -1589,7 +1894,7 @@ def inspect_drawing_structure(drawing_model, *, paper_size_hint=None, title_bloc
                         "method": "annotation_get_box",
                     } if native_box else estimated_box_evidence,
                     "is_hole_callout": bool(_safe_member(dimension, "IsHoleCallout", default=False)),
-                    "hole_callout_variables": _as_sequence(_safe_member(dimension, "GetHoleCalloutVariables", default=[])),
+                    "hole_callout_variables": [],
                 }
                 from scripts.sw_drawing_native import dimension_binding
                 native_annotation = _safe_member(dimension, "GetAnnotation")
@@ -1602,25 +1907,43 @@ def inspect_drawing_structure(drawing_model, *, paper_size_hint=None, title_bloc
                 dimension_record["prefix"] = _safe_member(dimension, "GetText", 1, default="")
                 dimensions.append(dimension_record)
                 if dimension_record["is_hole_callout"]:
+                    from scripts.sw_drawing_hole_callout import read_callout_variables, read_wizard_callout
+                    try:
+                        evidence = read_wizard_callout(view, dimension)
+                        variables = evidence.get("variables") or read_callout_variables(dimension)
+                    except Exception as error:
+                        evidence = {"error": str(error)}
+                        variables = []
+                    rendered_parts = evidence.get("rendered_text_parts") or []
+                    if rendered_parts:
+                        dimension_record["hole_callout_text_parts"] = rendered_parts
+                    text_parts = [part["text"] for part in rendered_parts]
+                    if not text_parts and dimension_record["text"]:
+                        text_parts = [dimension_record["text"]]
+                    dimension_record["hole_callout_variables"] = variables
                     professional_annotations["hole_callouts"].append({
                         "kind": "hole_callout",
                         "sheet": dimension_record["sheet"],
                         "view": dimension_record["view"],
                         "semantic_view": dimension_record["semantic_view"],
                         "name": dimension_record["name"],
-                        "text_parts": [dimension_record["text"]] if dimension_record["text"] else [],
-                        "variables": dimension_record["hole_callout_variables"],
+                        "text_parts": text_parts,
+                        "variables": variables,
                         "box": dimension_record["box"],
+                        **evidence,
                     })
             for note in _as_sequence(_safe_member(view, "GetNotes", default=[])):
                 note_evidence = _note_evidence(note)
                 note_text = str(note_evidence.get("text") or "").strip()
                 owner_view_type = view_record["type"]
+                is_view_label = owner_view_type in {2, 3} and (
+                    not note_text or "<VLLABEL>" in str(_safe_member(note, "PropertyLinkedText") or note_text)
+                )
                 notes.append({
                     "sheet": str(sheet_name),
                     "owner_view": view_record["name"],
                     "owner_view_type": owner_view_type,
-                    "note_kind": "view_label" if owner_view_type in {2, 3} and not note_text else "note",
+                    "note_kind": "view_label" if is_view_label else "note",
                     **note_evidence,
                 })
             for table in _as_sequence(_safe_member(view, "GetTableAnnotations", default=[])):
@@ -1859,7 +2182,8 @@ def export_sheet_to_pdf(model, output_path, sheet_names=None, sw_app=None):
     return success
 
 
-def setup_current_sheet(drawing_model, template_candidates, *, paper_size="A3", projection="first_angle", require_gbt=True) -> dict:
+def setup_current_sheet(drawing_model, template_candidates, *, paper_size="A3", projection="first_angle",
+                        require_gbt=True, remove_modified_notes=False) -> dict:
     """@brief 按 DrawingSpec 配置当前图纸页并回读基本配置证据。"""
     paper_size = str(paper_size).upper()
     projection = str(projection).lower()
@@ -1888,7 +2212,7 @@ def setup_current_sheet(drawing_model, template_candidates, *, paper_size="A3", 
             0.0,
             0.0,
             "",
-            False,
+            remove_modified_notes,
             0.0,
             0.0,
             0.0,
@@ -1911,48 +2235,305 @@ def setup_current_sheet(drawing_model, template_candidates, *, paper_size="A3", 
     }
 
 
+def _outline_boxes(view_objects):
+    """@brief 收集所有基础视图的原生轮廓；读取失败时跳过。"""
+    boxes = []
+    for view in view_objects.values():
+        box = _normalise_box(_safe_member(view, "GetOutline"))
+        if box is not None:
+            boxes.append(box)
+    return boxes
+
+
+def _box_overlaps(box, others, gap=0.0):
+    """@brief 判断候选视图框是否与已有视图或标题栏相交。"""
+    for other in others:
+        if (box["right"] + gap <= other["left"] or box["left"] >= other["right"] + gap
+                or box["top"] + gap <= other["bottom"] or box["bottom"] >= other["top"] + gap):
+            continue
+        return True
+    return False
+
+
+def _pick_auxiliary_position(base_box, size, working, others, gap, margin=0.012, *, allow_overlap=True):
+    """@brief 在基础视图右侧/下方/上方寻找第一个不重叠的放置点（米）。"""
+    width, height = size
+    center_x = (base_box["left"] + base_box["right"]) / 2.0
+    center_y = (base_box["bottom"] + base_box["top"]) / 2.0
+    candidates = [
+        ("right_of_base", base_box["right"] + gap + width / 2.0, center_y),
+        ("top_right_corner", working["right"] - margin - width / 2.0, working["top"] - margin - height / 2.0),
+        ("below_base", center_x, base_box["bottom"] - gap - height / 2.0),
+        ("above_base", center_x, base_box["top"] + gap + height / 2.0),
+    ]
+    fallback = None
+    for label, cx, cy in candidates:
+        box = {"left": cx - width / 2.0, "bottom": cy - height / 2.0, "right": cx + width / 2.0, "top": cy + height / 2.0}
+        inside = (box["left"] >= working["left"] and box["right"] <= working["right"]
+                  and box["bottom"] >= working["bottom"] and box["top"] <= working["top"])
+        if not inside:
+            continue
+        if fallback is None:
+            fallback = (label, cx, cy)
+        if not _box_overlaps(box, others, gap):
+            return label, cx, cy
+    if fallback is not None and allow_overlap:
+        return fallback
+    return "unplaced", center_x, base_box["bottom"] - gap - height / 2.0
+
+
+def _refine_isometric_position(view_objects, records, layout):
+    view = view_objects["isometric"]
+    box = _normalise_box(_safe_member(view, "GetOutline"))
+    front_box = _normalise_box(_safe_member(view_objects["front"], "GetOutline"))
+    others = _outline_boxes({key: item for key, item in view_objects.items() if key != "isometric"})
+    gap = layout["gap_m"]
+    if not box or not front_box or not _box_overlaps(box, others, gap):
+        return
+    width, height = box["right"] - box["left"], box["top"] - box["bottom"]
+    placement, x, y = _pick_auxiliary_position(front_box, (width, height), layout["working_area"], others, gap,
+                                                allow_overlap=False)
+    if placement == "unplaced":
+        return
+    origin_x, origin_y = _view_position(view)
+    center = _set_view_center(view, (origin_x + x - box["left"] - width / 2, origin_y + y - box["bottom"] - height / 2))
+    record = next(item for item in records if item["name"] == VIEW_ORIENTATION_NAMES["isometric"])
+    record.update(center=center, actual_center=center, layout_refined_from_native_outline=True)
+
+
+def create_auxiliary_views(drawing_model, spec, layout, view_objects):
+    """@brief 创建结构化剖视/局部视图；未显式给出的几何由布局推导并记录来源。"""
+    from scripts.sw_drawing_views import _mapped_point, _sheet_to_sketch
+
+    views_spec = dict(spec.get("views") or {})
+    requested = [(kind, row) for kind in ("sections", "details")
+                 for row in views_spec.get(kind) or [] if "parentView" not in row]
+    if not requested:
+        return {"status": "not_requested", "views": []}
+    working = dict(layout.get("working_area") or {})
+    gap = float(layout.get("gap_m") or 0.018)
+    records = []
+    for kind, row in requested:
+        base_key = _normalise_orientation(row.get("baseView", "front"))
+        base_view = view_objects.get(base_key)
+        if base_view is None:
+            raise RuntimeError(f"剖视/局部视图引用的基础视图不存在: {base_key}")
+        base_name = str(_safe_member(base_view, "Name", default=""))
+        base_box = _normalise_box(_safe_member(base_view, "GetOutline"))
+        if base_box is None:
+            raise RuntimeError(f"基础视图 {base_key} 缺少原生轮廓，无法定位剖切线/局部圆")
+        others = _outline_boxes(view_objects)
+        label = str(row.get("label") or row["id"])
+        derived = {}
+        # 视图草图的变换包含父视图的原点和比例。
+        sheet_to_sketch = _sheet_to_sketch(base_view)
+        if kind == "sections":
+            local_line = row.get("lineMmLocal")
+            if local_line is not None:
+                # 画布直出的视图局部坐标（原点=视图中心），无需按基础视图中心换算
+                line_local = [float(value) / 1000.0 for value in local_line]
+                derived["lineMmLocal"] = "explicit_view_local"
+            else:
+                line_mm = row.get("lineMm")
+                if line_mm is None:
+                    x_mm = (base_box["left"] + base_box["right"]) * 500.0
+                    line_mm = [x_mm, (base_box["bottom"] - gap) * 1000.0, x_mm, (base_box["top"] + gap) * 1000.0]
+                    derived["lineMm"] = "vertical_through_base_center"
+                # 图纸毫米坐标经父视图的实际变换（含原点与比例）换算为视图局部坐标。
+                x1, y1, x2, y2 = (float(value) / 1000.0 for value in line_mm)
+                start = _mapped_point((x1, y1, 0.0), sheet_to_sketch)
+                end = _mapped_point((x2, y2, 0.0), sheet_to_sketch)
+                line_local = [start[0], start[1], end[0], end[1]]
+            size = (base_box["right"] - base_box["left"], base_box["top"] - base_box["bottom"])
+            position_mm = row.get("positionMm")
+            if position_mm is None:
+                placement, cx, cy = _pick_auxiliary_position(base_box, size, working, others, gap)
+                position_mm = [cx * 1000.0, cy * 1000.0]
+                derived["positionMm"] = placement
+            view = create_section_view(
+                drawing_model,
+                base_name,
+                line_local,
+                position_m=[float(value) / 1000.0 for value in position_mm],
+                label=label,
+                flip=bool(row.get("flip")),
+                not_aligned=bool(row.get("notAligned")),
+            )
+        else:
+            radius_mm = row.get("radiusMm")
+            if radius_mm is None:
+                radius_mm = max(2.0, min(10.0, min(base_box["right"] - base_box["left"], base_box["top"] - base_box["bottom"]) * 1000.0 * 0.2))
+                derived["radiusMm"] = "auto_20_percent_of_base"
+            local_center = row.get("centerMmLocal")
+            if local_center is not None:
+                center_local = [float(local_center[0]) / 1000.0, float(local_center[1]) / 1000.0]
+                derived["centerMmLocal"] = "explicit_view_local"
+            else:
+                center_mm = row.get("centerMm")
+                if center_mm is None:
+                    center_mm = [(base_box["left"] + base_box["right"]) * 500.0, (base_box["bottom"] + base_box["top"]) * 500.0]
+                    derived["centerMm"] = "base_center"
+                # 图纸毫米坐标经父视图的实际变换（含原点与比例）换算为视图局部坐标。
+                x, y = (float(value) / 1000.0 for value in center_mm)
+                center = _mapped_point((x, y, 0.0), sheet_to_sketch)
+                center_local = [center[0], center[1]]
+            numerator, denominator = _scale_value(row.get("scale", "2:1"))
+            scale_factor = numerator / denominator
+            radius_m = float(radius_mm) / 1000.0 * sheet_to_sketch[12]
+            diameter = 2.0 * radius_m * scale_factor
+            size = (diameter, diameter)
+            position_mm = row.get("positionMm")
+            if position_mm is None:
+                placement, cx, cy = _pick_auxiliary_position(base_box, size, working, others, gap)
+                position_mm = [cx * 1000.0, cy * 1000.0]
+                derived["positionMm"] = placement
+            view = create_detail_view(
+                drawing_model,
+                base_name,
+                center_local,
+                radius_m,
+                position_m=[float(value) / 1000.0 for value in position_mm],
+                label=label,
+                scale=(numerator, denominator),
+                style=int(row.get("style", 0)),
+                show_type=int(row.get("showType", 1)),
+            )
+        records.append({
+            "id": row["id"],
+            "kind": kind,
+            "base_view": base_key,
+            "label": label,
+            "name": str(_safe_member(view, "Name", default="")),
+            "type": get_com_member(view, "Type"),
+            "derived": derived,
+        })
+    return {"status": "pass", "views": records}
+
+
+def _validate_auxiliary_view_requests(views, standard_keys):
+    """@brief 校验结构化剖视/局部视图请求；几何缺省值由布局阶段确定。"""
+    issues = []
+    seen = set()
+    definitions = {
+        "sections": ({"id", "baseView", "label", "positionMm", "lineMm", "lineMmLocal", "flip", "notAligned"}, "剖视"),
+        "details": ({"id", "baseView", "label", "positionMm", "centerMm", "centerMmLocal", "radiusMm", "scale", "style", "showType"}, "局部视图"),
+    }
+    for kind, (fields, label) in definitions.items():
+        rows = views.get(kind)
+        if rows is None:
+            continue
+        if not isinstance(rows, list):
+            issues.append({"code": "DRAWING_AUXILIARY_VIEW_SPEC_INVALID", "path": f"views.{kind}", "message": f"{label}请求必须是数组。"})
+            continue
+        for index, row in enumerate(rows):
+            path = f"views.{kind}[{index}]"
+            if not isinstance(row, dict):
+                issues.append({"code": "DRAWING_AUXILIARY_VIEW_SPEC_INVALID", "path": path, "message": f"{label}请求必须是对象。"})
+                continue
+            view_id = row.get("id")
+            if not isinstance(view_id, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9-]{0,15}", view_id):
+                issues.append({"code": "DRAWING_AUXILIARY_VIEW_SPEC_INVALID", "path": path + ".id", "message": f"{label}必须提供 1..16 位字母开头的唯一 id。"})
+            elif view_id.casefold() in seen:
+                code = "DRAWING_AUXILIARY_VIEW_ID_DUPLICATE" if "parentView" in row else "DRAWING_AUXILIARY_VIEW_SPEC_INVALID"
+                issues.append({"code": code, "path": path + ".id", "message": f"{label} id 重复: {view_id}"})
+            else:
+                seen.add(view_id.casefold())
+            if "parentView" in row:
+                continue
+            unknown = sorted(set(row) - fields)
+            if unknown:
+                issues.append({"code": "DRAWING_AUXILIARY_VIEW_SPEC_INVALID", "path": path, "fields": unknown, "message": f"{label}请求包含未支持字段。"})
+            base_view = _normalise_orientation(row.get("baseView", "front"))
+            if base_view not in standard_keys or base_view == "isometric":
+                issues.append({"code": "DRAWING_AUXILIARY_VIEW_SPEC_INVALID", "path": path + ".baseView", "message": f"{label}必须引用已请求的正交标准视图。"})
+            for field in ("positionMm", "centerMm"):
+                if field in row and not _is_point_mm(row[field]):
+                    issues.append({"code": "DRAWING_AUXILIARY_VIEW_SPEC_INVALID", "path": f"{path}.{field}", "message": "位置必须是 2 个非负毫米数值。"})
+            if kind == "sections" and "lineMm" in row and not _is_line_mm(row["lineMm"]):
+                issues.append({"code": "DRAWING_AUXILIARY_VIEW_SPEC_INVALID", "path": path + ".lineMm", "message": "剖切线必须是 4 个毫米数值且长度大于零。"})
+            if kind == "details" and "radiusMm" in row:
+                radius = row["radiusMm"]
+                if isinstance(radius, bool) or not isinstance(radius, (int, float)) or not math.isfinite(radius) or radius <= 0:
+                    issues.append({"code": "DRAWING_AUXILIARY_VIEW_SPEC_INVALID", "path": path + ".radiusMm", "message": "局部圆半径必须为正数。"})
+            if kind == "details" and "scale" in row and not _is_scale_value(row["scale"]):
+                issues.append({"code": "DRAWING_AUXILIARY_VIEW_SPEC_INVALID", "path": path + ".scale", "message": "局部视图比例必须是正数或 N:M 形式。"})
+            for field in ("flip", "notAligned"):
+                if field in row and not isinstance(row[field], bool):
+                    issues.append({"code": "DRAWING_AUXILIARY_VIEW_SPEC_INVALID", "path": f"{path}.{field}", "message": f"{field} 必须为布尔值。"})
+    return issues
+
+
+def _is_point_mm(value):
+    return (isinstance(value, (list, tuple)) and len(value) == 2
+            and all(not isinstance(item, bool) and isinstance(item, (int, float)) and math.isfinite(item) and item >= 0 for item in value))
+
+
+def _is_line_mm(value):
+    if not isinstance(value, (list, tuple)) or len(value) != 4:
+        return False
+    if not all(not isinstance(item, bool) and isinstance(item, (int, float)) and math.isfinite(item) for item in value):
+        return False
+    return not (math.isclose(value[0], value[2], abs_tol=1e-9) and math.isclose(value[1], value[3], abs_tol=1e-9))
+
+
+def _is_scale_value(value):
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, (int, float)):
+        return math.isfinite(value) and value > 0
+    if isinstance(value, str):
+        match = re.fullmatch(r"\s*([0-9]+(?:\.[0-9]+)?)\s*:\s*([0-9]+(?:\.[0-9]+)?)\s*", value)
+        return bool(match) and float(match[1]) > 0 and float(match[2]) > 0
+    return False
+
+
+def _scale_value(value):
+    """@brief 将 2 / "2:1" / "1:2" 统一为分子分母。"""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        ratio = Fraction(float(value)).limit_denominator(1000)
+        return ratio.numerator, ratio.denominator
+    numerator, denominator = re.split(r"\s*:\s*", str(value).strip())
+    return float(numerator), float(denominator)
+
+
 def validate_generic_drawing_generation(spec) -> dict:
     """@brief 在修改文档前声明通用生成器无法可靠执行的 DrawingSpec 字段。"""
     issues = []
     views = dict(spec.get("views") or {})
-    standard_views = {name for name in ("front", "top", "right") if name in views}
-    if standard_views != {"front", "top", "right"}:
+    standard_keys = [name for name in VIEW_KEYS if name in views]
+    if "front" not in standard_keys:
         issues.append({
             "code": "DRAWING_STANDARD_VIEW_SET_UNSUPPORTED",
             "path": "views",
-            "message": "通用生成器当前只支持同时生成 front/top/right 三视图。",
-        })
-    unsupported_views = [name for name in ("bottom", "left", "isometric") if name in views]
-    unsupported_views.extend(name for name in ("sections", "details") if views.get(name))
-    if unsupported_views:
-        issues.append({
-            "code": "DRAWING_REQUESTED_VIEWS_UNSUPPORTED",
-            "path": "views",
-            "views": unsupported_views,
-            "message": "通用生成器尚不能创建请求的辅助、轴测、剖视或局部视图。",
+            "message": "通用生成器要求主视图 front 必须存在；top/bottom/left/right/isometric 可选。",
         })
     from scripts.sw_drawing_native import validate_native_requests, _position
-    configured_views = [name for name in ("front", "top", "right") if views.get(name)
-                        and (set(views[name]) != {"positionMm"} or not _position(views[name]["positionMm"]))]
+    from scripts.sw_drawing_views import validate_view_requests
+    configured_views = [name for name in standard_keys if views.get(name)
+                        and (set(views[name]) - ({"positionMm", "orientation"} if name == "front" else {"positionMm"})
+                             or ("positionMm" in views[name] and not _position(views[name]["positionMm"]))
+                             or ("orientation" in views[name] and views[name]["orientation"] != "auto"))]
     if configured_views:
         issues.append({
             "code": "DRAWING_VIEW_OPTIONS_UNSUPPORTED",
             "path": "views",
             "views": configured_views,
-            "message": "标准视图对象仅支持显式 positionMm，尚不支持自定义名称或方向。",
+            "message": "标准视图支持显式 positionMm，主视图可选择 orientation=auto。",
         })
+    issues.extend(_validate_auxiliary_view_requests(views, set(standard_keys)))
+    issues.extend(validate_view_requests(spec, PAPER_SIZES))
     issues.extend(validate_native_requests(spec))
     professional_annotations = dict(spec.get("professionalAnnotations") or {})
     unsupported_professional_fields = sorted(
         name for name, values in professional_annotations.items()
-        if name not in {"centerMarks", "datums", "geometricTolerances"} and values
+        if name not in {"centerMarks", "datums", "geometricTolerances", "holeCallouts"} and values
     )
     if unsupported_professional_fields:
         issues.append({
             "code": "DRAWING_PROFESSIONAL_ANNOTATIONS_UNSUPPORTED",
             "path": "professionalAnnotations",
             "fields": unsupported_professional_fields,
-            "message": "通用生成器支持中心标记、原生基准和 GD&T；请求的其他专业标注仍须使用专项脚本。",
+            "message": "请求的专业标注需要专项脚本。",
         })
     title_fields = sorted(set((spec.get("titleBlock") or {})) - {"required", "format"})
     if title_fields:
@@ -1977,12 +2558,18 @@ def validate_generic_drawing_generation(spec) -> dict:
     }
 
 
-def generate_drawing_from_spec(drawing_model, spec, source_model_path, template_candidates=None, *, sw_app=None, initial_save_path=None, evidence_context=None) -> dict:
+def generate_drawing_from_spec(drawing_model, spec, source_model_path, template_candidates=None, *, sw_app=None,
+                               initial_save_path=None, evidence_context=None, fresh_drawing=False) -> dict:
     """@brief 按已校验 DrawingSpec 创建标准工程图结构和制造标注入口。"""
     capability = validate_generic_drawing_generation(spec)
     if capability["status"] != "pass":
         return capability
-    native_requested = any((spec.get("professionalAnnotations") or {}).get(key) for key in ("datums", "geometricTolerances")) or bool(spec.get("requiredDimensions"))
+    from scripts.sw_drawing_native import requires_native_drawing
+    from scripts.sw_drawing_views import auto_front_requested, create_derived_views, requires_view_automation
+    professional_annotations = spec.get("professionalAnnotations") or {}
+    hole_requests = professional_annotations.get("holeCallouts") or []
+    view_automation = requires_view_automation(spec)
+    native_requested = requires_native_drawing(spec) or view_automation
     if native_requested:
         from scripts.drawing_spec import validate_drawing_spec
         validation = validate_drawing_spec(spec)
@@ -1991,7 +2578,11 @@ def generate_drawing_from_spec(drawing_model, spec, source_model_path, template_
         revision = str(_safe_member(sw_app, "RevisionNumber", default="") or "")
         if revision.split(".")[0] != "34" or initial_save_path is None or evidence_context is None:
             return {"status": "blocked", "stage": "capability_preflight", "error_code": "DRAWING_NATIVE_CONTEXT_REQUIRED",
-                    "message": "原生 GD&T/指定尺寸必须通过 SW2026 受控出图包入口执行，以完成初次保存和持久关联核验。", "manual_review_required": True}
+                    "message": "原生标注和派生视图需要 SW2026 受控出图包完成保存重开核验。", "manual_review_required": True}
+    main_view_selection = (evidence_context or {}).get("main_view_selection")
+    if auto_front_requested(spec) and not main_view_selection:
+        return {"status": "blocked", "stage": "planning", "error_code": "DRAWING_MAIN_VIEW_SELECTION_REQUIRED",
+                "message": "自动主视需要受控出图包回读模型候选视图。", "manual_review_required": True}
     paper_size = str(spec.get("paperSize", "A3")).upper()
     projection = str(spec.get("projection", "first_angle")).lower()
     model_size_mm = spec.get("modelSizeMm")
@@ -2000,7 +2591,7 @@ def generate_drawing_from_spec(drawing_model, spec, source_model_path, template_
             "status": "blocked",
             "stage": "planning",
             "error_code": "DRAWING_MODEL_SIZE_MISSING",
-            "message": "DrawingSpec 必须提供 modelSizeMm，避免凭空推断工程图比例和视图布局。",
+            "message": "底层生成器需要 modelSizeMm 才能布局。零件省略该字段时，请走受控出图包回读源模型。",
             "manual_review_required": True,
         }
     candidates = list(template_candidates or spec.get("templateCandidates") or [])
@@ -2010,24 +2601,47 @@ def generate_drawing_from_spec(drawing_model, spec, source_model_path, template_
         paper_size=paper_size,
         projection=projection,
         require_gbt=spec.get("standard") == "GB_T",
+        # 新图纸更换图框时，清除文档模板带入的旧分区注释。
+        remove_modified_notes=fresh_drawing,
     )
     if sheet_setup.get("status") != "pass":
         return {"status": sheet_setup.get("status", "blocked"), "stage": "sheet", "sheetSetup": sheet_setup, "error_code": sheet_setup.get("error_code"), "manual_review_required": True}
     model_size_m = tuple(float(value) / 1000.0 for value in model_size_mm)
+    if main_view_selection:
+        model_size_m = tuple(value / 1000.0 for value in main_view_selection["selected"]["layoutSizeMm"])
+    requested_scale = spec.get("scale")
+    import_model_dimensions = spec.get("insertModelDimensions", True) and not (spec.get("requiredDimensions") or hole_requests)
     layout = plan_standard_view_layout(
         model_size_m,
+        views=[key for key in VIEW_KEYS if key in (spec.get("views") or {})],
         paper_size=paper_size,
         projection=projection,
-        requested_scale=spec.get("scale"),
-        gap_m=0.055 if spec.get("requiredDimensions") else 0.018,
+        requested_scale=requested_scale,
+        gap_m=0.055 if spec.get("requiredDimensions") or hole_requests else 0.018,
+        annotation_clearance_m=0.020 if requested_scale is None and import_model_dimensions else 0.0,
     )
     if layout.get("status") != "pass":
         return {"status": "blocked", "stage": "layout", "sheetSetup": sheet_setup, "layout": layout, "error_code": layout.get("error_code"), "manual_review_required": True}
-    views = create_adaptive_standard_views(drawing_model, str(source_model_path), layout)
+    if main_view_selection:
+        views = _create_oriented_standard_views(drawing_model, str(source_model_path), layout, main_view_selection)
+    else:
+        views = create_adaptive_standard_views(drawing_model, str(source_model_path), layout)
     if views.get("status") != "pass":
         return {"status": "failed", "stage": "views", "sheetSetup": sheet_setup, "layout": layout, "views": views, "error_code": views.get("error_code"), "manual_review_required": True}
     from scripts.sw_drawing_native import map_views, create_dimensions, create_professional_annotations
-    view_objects = map_views(drawing_model, views) if native_requested or any(spec.get("views", {}).get(key) for key in ("front", "top", "right")) else {}
+    view_objects = map_views(drawing_model, views)
+    missing_views = [record["view_key"] for record in layout["views"] if record["view_key"] not in view_objects]
+    if missing_views:
+        return {
+            "status": "failed",
+            "stage": "views",
+            "error_code": "DRAWING_VIEW_READBACK_INCOMPLETE",
+            "missing_views": missing_views,
+            "sheetSetup": sheet_setup,
+            "layout": layout,
+            "views": views,
+            "manual_review_required": True,
+        }
     for key, view in view_objects.items():
         if (spec.get("views", {}).get(key) or {}).get("positionMm"):
             position = [value / 1000 for value in spec["views"][key]["positionMm"]]
@@ -2038,22 +2652,41 @@ def generate_drawing_from_spec(drawing_model, spec, source_model_path, template_
                 for record in records:
                     if _normalise_orientation(record["name"]) == key:
                         record.update(center=position, actual_center=position, explicit_position=True)
-    if native_requested:
+    auxiliary = {"status": "not_requested", "views": []}
+    if (spec.get("views") or {}).get("sections") or (spec.get("views") or {}).get("details"):
+        try:
+            auxiliary = create_auxiliary_views(drawing_model, spec, layout, view_objects)
+        except Exception as error:
+            return {
+                "status": "failed",
+                "stage": "auxiliary_views",
+                "error_code": "DRAWING_AUXILIARY_VIEW_CREATE_FAILED",
+                "message": f"{type(error).__name__}: {error}",
+                "sheetSetup": sheet_setup,
+                "layout": layout,
+                "views": views,
+                "auxiliaryViews": auxiliary,
+                "manual_review_required": True,
+            }
+    if view_automation:
+        # swDisplayOrigins (6), swDetailingNoOptionSpecified (0)。只设置当前图纸。
+        extension = get_com_member(drawing_model, "Extension")
+        if not get_com_member(extension, "SetUserPreferenceToggle", 6, 0, False):
+            raise RuntimeError("无法隐藏新图纸的视图原点")
+    if initial_save_path is not None:
         sheet = get_com_member(drawing_model, "GetCurrentSheet")
         numerator, denominator = layout["scale_ratio"]
         if not get_com_member(sheet, "SetScale", float(numerator), float(denominator), False, False):
             raise RuntimeError("图纸比例设置失败")
         properties = get_com_member(sheet, "GetProperties2")
-        if len(properties) != 8 or abs(properties[2] / properties[3] - layout["scale"]) > 1e-8:
+        if len(properties) != 8 or abs(properties[2] / properties[3] - numerator / denominator) > 1e-8:
             raise RuntimeError("图纸比例回读与计划不一致")
-    if initial_save_path is not None:
         try:
             from scripts.sw_connect import save_document
             if not save_document(drawing_model, str(initial_save_path)):
                 raise RuntimeError("工程图初次保存失败")
         except Exception as error:
             return {"status": "failed", "stage": "initial_save", "error_code": "DRAWING_INITIAL_SAVE_FAILED", "message": str(error), "manual_review_required": True}
-    professional_annotations = dict(spec.get("professionalAnnotations") or {})
     center_marks = auto_insert_center_marks(drawing_model, professional_annotations.get("centerMarks"))
     if center_marks.get("status") == "failed":
         save_required = center_marks.get("error_code") == "DRAWING_CENTER_MARK_DRAWING_SAVE_REQUIRED"
@@ -2068,15 +2701,21 @@ def generate_drawing_from_spec(drawing_model, spec, source_model_path, template_
             "retryable": bool(center_marks.get("retryable")),
             "manual_review_required": True,
         }
-    dimensions = create_dimensions(drawing_model, spec["requiredDimensions"], view_objects) if spec.get("requiredDimensions") else {}
-    dimension_result = bool(dimensions) or (insert_dimensions(drawing_model) if spec.get("insertModelDimensions", True) else False)
+    derived_views = create_derived_views(drawing_model, spec["views"], view_objects)
+    hole_records, location_dimensions = {}, []
+    if hole_requests:
+        from scripts.sw_drawing_hole_callout import create_wizard_callouts
+        hole_records, location_dimensions = create_wizard_callouts(drawing_model, hole_requests, view_objects, sw_app)
+    dimension_rows = [*(spec.get("requiredDimensions") or []), *location_dimensions]
+    dimensions = create_dimensions(drawing_model, dimension_rows, view_objects) if dimension_rows else {}
+    dimension_result = bool(dimensions) or (import_model_dimensions and insert_dimensions(drawing_model))
     arrangement = {"status": "pass", "method": "explicit_positions"} if dimensions else auto_arrange_drawing_dimensions(drawing_model) if dimension_result else {"status": "review_required", "error_code": "DRAWING_DIMENSIONS_NOT_REQUESTED"}
     native_records = []
     if any(professional_annotations.get(key) for key in ("datums", "geometricTolerances")):
         paper = PAPER_SIZES[paper_size]
         native_records = create_professional_annotations(drawing_model, professional_annotations, views, sw_app, dimensions, (paper["width_m"], paper["height_m"]))
     if evidence_context is not None:
-        evidence_context.update(dimensions=dimensions, native_records=native_records)
+        evidence_context.update(dimensions=dimensions, native_records=native_records, hole_records=hole_records)
     bom_spec = spec.get("bom") or {}
     bom_requested = bool(bom_spec.get("required")) or spec.get("documentType") == "assembly"
     bom_result = {"requested": bom_requested, "created": False, "status": "not_requested"}
@@ -2119,7 +2758,10 @@ def generate_drawing_from_spec(drawing_model, spec, source_model_path, template_
         "sheetSetup": sheet_setup,
         "layout": layout,
         "views": views,
-        "professionalAnnotations": {"centerMarks": center_marks},
+        "auxiliaryViews": auxiliary,
+        "mainViewSelection": main_view_selection,
+        "derivedViews": derived_views,
+        "professionalAnnotations": {"centerMarks": center_marks, "holeLocationDimensions": location_dimensions},
         "dimensions": {"inserted": bool(dimension_result), "arrangement": arrangement},
         "bom": bom_result,
         "notes": notes,
