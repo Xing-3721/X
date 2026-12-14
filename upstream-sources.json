@@ -207,6 +207,20 @@
       "exclude": [],
       "enabled": true,
       "note": "Original upstream repository (archived) for brainstorming/SKILL.md."
+    },
+    {
+      "id": "sculta",
+      "repo": "wrong-nebula/sculta",
+      "branch": "main",
+      "mode": "single_skill",
+      "source_path": ".",
+      "target": "sculta",
+      "include_files": [
+        "SKILL.md"
+      ],
+      "exclude": [],
+      "enabled": true,
+      "note": "Syncs only SKILL.md from wrong-nebula/sculta (skips Rust crates and benchmark assets)."
     }
   ]
 }

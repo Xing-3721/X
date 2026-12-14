@@ -44,41 +44,54 @@ def is_excluded(rel_posix: str, exclude_prefixes: list[str]) -> bool:
     return False
 
 
-def copy_clean_tree(src: Path, dst: Path, exclude_prefixes: list[str]) -> int:
-    """Replace dst with a clean copy of src, applying global and custom exclusions."""
+def copy_clean_tree(
+    src: Path, dst: Path, exclude_prefixes: list[str], include_files: list[str] | None = None
+) -> int:
+    """Replace dst with a clean copy of src, applying global, include_files, and custom exclusions."""
     norm_excludes = [normalize_rel(e) for e in exclude_prefixes if normalize_rel(e)]
+    norm_includes = {normalize_rel(i) for i in (include_files or []) if normalize_rel(i)}
     staging = dst.parent / f".sync-tmp-{dst.name}"
     if staging.exists():
         shutil.rmtree(staging)
     staging.mkdir(parents=True, exist_ok=True)
 
     copied = 0
-    for dirpath, dirnames, filenames in os.walk(src):
-        rel_dir = Path(dirpath).relative_to(src).as_posix()
-        rel_dir = "" if rel_dir == "." else rel_dir
-
-        kept_dirs = []
-        for d in dirnames:
-            child_rel = f"{rel_dir}/{d}" if rel_dir else d
-            if d in GLOBAL_EXCLUDE_DIRS or is_excluded(child_rel, norm_excludes):
-                continue
-            kept_dirs.append(d)
-        dirnames[:] = kept_dirs
-
-        target_dir = staging / rel_dir if rel_dir else staging
-        target_dir.mkdir(parents=True, exist_ok=True)
-
-        for fname in filenames:
-            if fname in GLOBAL_EXCLUDE_FILES or fname.endswith((".pyc", ".pyo")):
-                continue
-            child_rel = f"{rel_dir}/{fname}" if rel_dir else fname
-            if is_excluded(child_rel, norm_excludes):
-                continue
-            src_file = Path(dirpath) / fname
-            if src_file.is_symlink():
-                continue
-            shutil.copy2(src_file, target_dir / fname)
+    if norm_includes:
+        for rel in sorted(norm_includes):
+            src_file = src / rel
+            if not src_file.is_file() or src_file.is_symlink():
+                raise FileNotFoundError(f"include_files entry '{rel}' not found in {src}")
+            dst_file = staging / rel
+            dst_file.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src_file, dst_file)
             copied += 1
+    else:
+        for dirpath, dirnames, filenames in os.walk(src):
+            rel_dir = Path(dirpath).relative_to(src).as_posix()
+            rel_dir = "" if rel_dir == "." else rel_dir
+
+            kept_dirs = []
+            for d in dirnames:
+                child_rel = f"{rel_dir}/{d}" if rel_dir else d
+                if d in GLOBAL_EXCLUDE_DIRS or is_excluded(child_rel, norm_excludes):
+                    continue
+                kept_dirs.append(d)
+            dirnames[:] = kept_dirs
+
+            target_dir = staging / rel_dir if rel_dir else staging
+            target_dir.mkdir(parents=True, exist_ok=True)
+
+            for fname in filenames:
+                if fname in GLOBAL_EXCLUDE_FILES or fname.endswith((".pyc", ".pyo")):
+                    continue
+                child_rel = f"{rel_dir}/{fname}" if rel_dir else fname
+                if is_excluded(child_rel, norm_excludes):
+                    continue
+                src_file = Path(dirpath) / fname
+                if src_file.is_symlink():
+                    continue
+                shutil.copy2(src_file, target_dir / fname)
+                copied += 1
 
     if dst.exists():
         shutil.rmtree(dst)
@@ -87,13 +100,20 @@ def copy_clean_tree(src: Path, dst: Path, exclude_prefixes: list[str]) -> int:
 
 
 def clone_upstream(
-    sid: str, repo: str, branch: str, source_path: str, exclude: list[str], workdir: Path
+    sid: str,
+    repo: str,
+    branch: str,
+    source_path: str,
+    exclude: list[str],
+    workdir: Path,
+    include_files: list[str] | None = None,
 ) -> Path:
     url = f"https://github.com/{repo}.git"
     clone_dir = workdir / f"{sid}__{repo.replace('/', '__')}"
     norm_src = normalize_rel(source_path)
+    norm_includes = [normalize_rel(i) for i in (include_files or []) if normalize_rel(i)]
 
-    use_sparse = norm_src not in ("", ".") or bool(exclude)
+    use_sparse = norm_src not in ("", ".") or bool(exclude) or bool(norm_includes)
     if use_sparse:
         run(
             [
@@ -110,14 +130,20 @@ def clone_upstream(
             ]
         )
         run(["git", "sparse-checkout", "init", "--no-cone"], cwd=clone_dir)
-        patterns = ["/*"] if norm_src in ("", ".") else [f"/{norm_src}/"]
-        for ex in exclude:
-            ex_norm = normalize_rel(ex)
-            if not ex_norm:
-                continue
-            full_ex = ex_norm if norm_src in ("", ".") else f"{norm_src}/{ex_norm}"
-            patterns.append(f"!/{full_ex}/")
-            patterns.append(f"!/{full_ex}")
+        if norm_includes:
+            patterns = [
+                f"/{inc}" if norm_src in ("", ".") else f"/{norm_src}/{inc}"
+                for inc in norm_includes
+            ]
+        else:
+            patterns = ["/*"] if norm_src in ("", ".") else [f"/{norm_src}/"]
+            for ex in exclude:
+                ex_norm = normalize_rel(ex)
+                if not ex_norm:
+                    continue
+                full_ex = ex_norm if norm_src in ("", ".") else f"{norm_src}/{ex_norm}"
+                patterns.append(f"!/{full_ex}/")
+                patterns.append(f"!/{full_ex}")
         run(["git", "sparse-checkout", "set", "--no-cone", *patterns], cwd=clone_dir)
         run(["git", "checkout", branch], cwd=clone_dir)
     else:
@@ -133,15 +159,16 @@ def sync_source(source: dict, workdir: Path) -> tuple[str, str]:
     mode = source.get("mode", "single_skill")
     source_path = source.get("source_path", ".")
     exclude = source.get("exclude", [])
+    include_files = source.get("include_files", [])
 
-    src_root = clone_upstream(sid, repo, branch, source_path, exclude, workdir)
+    src_root = clone_upstream(sid, repo, branch, source_path, exclude, workdir, include_files)
     if not src_root.exists():
         raise FileNotFoundError(f"source_path '{source_path}' not found in {repo}@{branch}")
 
     if mode == "single_skill":
         target_name = normalize_rel(source["target"])
         dst = REPO_ROOT / target_name
-        count = copy_clean_tree(src_root, dst, exclude)
+        count = copy_clean_tree(src_root, dst, exclude, include_files)
         return sid, f"synced `{target_name}` ({count} files) from `{repo}@{branch}`"
 
     if mode == "directory_children":

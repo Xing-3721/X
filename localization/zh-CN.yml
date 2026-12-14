@@ -283,6 +283,13 @@ skills:
     display_name: "科研计算工具箱"
     short_description: "MATLAB/Python 科研计算、信号图像处理、仿真优化与绘图"
 
+  sculta:
+    name: sculta
+    description_zh: "Sculta 无头 3D 建模引擎：毫秒级生成、修改、检查、渲染并导出水密 3D 多面体与 CAD 模型（支持 .glb/.step/.3mf/.stl/.obj、四视图 PNG 预览及带尺寸 SVG 工程蓝图）。"
+    display_name: "Sculta 无头 3D 建模"
+    short_description: "纯 Rust 无头 3D 建模，快速导出 GLB/STEP/STL 与工程图"
+    create_openai_yaml: true
+
   solidworks-automation:
     name: solidworks-automation
     description_mode: keep
