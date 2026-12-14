@@ -335,6 +335,14 @@
     "openai_raw": "display_name: Scientific Toolkit\nshort_description: MATLAB, Python research computing, statistics, simulation, figures, and citations.\ndefault_prompt: Analyze data, write MATLAB/Python research code, create figures, or run scientific simulations.\n",
     "source_sha256": "29796a28295b9a7c"
   },
+  "sculta": {
+    "description_raw": "description: Create, modify, inspect, render, and export watertight 3D polyhedral models in milliseconds using Sculta (a ~1.7 MB native / ~0.8 MB WASM pure-Rust headless 3D modeling engine). Use whenever a task involves 3D mesh/CAD generation, mechanical parts, gears, enclosures, brackets, threads, lofts, pipes, booleans, .glb/analytic B-Rep .step/.3mf/.stl/.obj/.blend export, 4-view .png studio previews, or dimensioned .svg engineering blueprints.\n",
+    "generated_description_sha": "93d81f657842de36",
+    "generated_openai_sha": "ac4b9069fadfefc3",
+    "name": "sculta",
+    "openai_raw": null,
+    "source_sha256": "e8a98ee074951825"
+  },
   "solidworks-automation": {
     "description_raw": "description: \"SolidWorks CAD 自动化技能，优先覆盖经验证的零件、孔槽、装配、工程图、导出和交付复核；所有能力等级以 capabilities.yaml 为准，未验证能力必须走人工复核。\"\n",
     "generated_description_sha": "bc108937b6b5aac3",
