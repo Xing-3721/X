@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import math
 import re
+from dataclasses import dataclass
 from typing import Mapping
 from xml.etree import ElementTree as ET
 
@@ -32,14 +33,16 @@ from pptx_shapes import (
     OOXML_COORDINATE_MAX,
     OOXML_COORDINATE_MIN,
     SUPPORTED_OPERATORS,
+    EvaluatedPresetGeometry,
     get_preset_registry,
     resolve_preset_preview_hash,
     svg_preset_preview_fingerprint,
     validate_ooxml_line_width,
     validate_ooxml_xfrm,
 )
+from svg_xml import is_svg_element
 
-from .emu_units import EMU_PER_PX, Xfrm, fmt_num
+from .emu_units import ANGLE_UNIT, EMU_PER_PX, Xfrm, fmt_num
 from .preset_registry_to_svg import SvgPresetPath, render_preset_geometry
 from .preset_svg_markup import (
     MARKER_ATTRS,
@@ -50,8 +53,9 @@ from .preset_svg_markup import (
 
 
 AUTHORING_ATTR = "data-pptx-authoring"
+FIXED_ROUTE_ATTR = "data-pptx-fixed-route"
 AUTHORING_VALUE = "preset"
-_SVG_NAMESPACE = "http://www.w3.org/2000/svg"
+_FRAME_PRECISION = 8
 _ID_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_.:-]*")
 _PAINT_RE = re.compile(r"(?:none|#[0-9A-Fa-f]{6})")
 _LOCAL_REF_RE = re.compile(r"url\(#[A-Za-z_][A-Za-z0-9_.:-]*\)")
@@ -77,8 +81,14 @@ _STYLE_ATTRS = (
 )
 _EFFECT_ATTRS = ("filter",)
 _PRESENTATION_ATTRS = (*_STYLE_ATTRS, *_EFFECT_ATTRS)
+CONNECTOR_ENDPOINT_ATTRS = tuple(
+    f"data-pptx-{end}-{field}"
+    for end in ("start", "end") for field in ("shape-id", "site")
+)
 _SEMANTIC_ATTRS = (
     AUTHORING_ATTR,
+    FIXED_ROUTE_ATTR,
+    *CONNECTOR_ENDPOINT_ATTRS,
     "data-pptx-object",
     "data-pptx-prst",
     "data-pptx-frame",
@@ -89,6 +99,91 @@ _TEMPLATE_ATOM_ATTRS = (
     "data-pptx-carrier",
     "data-pptx-role",
 )
+_EDITOR_ANNOTATION_ATTRS = ("data-edit-target", "data-edit-annotation")
+
+
+def _validate_fixed_route(preset: str, value: str | None) -> None:
+    if value is not None and (value != "1" or not preset.startswith("bentConnector")):
+        raise ValueError(f'{FIXED_ROUTE_ATTR}="1" requires a bent connector preset')
+
+
+def connector_target(attrs: Mapping[str, str], end: str) -> tuple[str, int] | None:
+    """Read one optional SVG target or an imported numeric shape reference."""
+    target = attrs.get(f"data-pptx-{end}-shape-id")
+    site = attrs.get(f"data-pptx-{end}-site")
+    if target is None and site is None:
+        return None
+    if attrs.get("data-pptx-object") != "connector":
+        raise ValueError(f'Connector {end} binding requires data-pptx-object="connector"')
+    if target is None or site is None:
+        raise ValueError(f"Connector {end} endpoint requires both shape-id and site")
+    if target.isascii() and target.isdecimal() and AUTHORING_ATTR not in attrs:
+        if not 2 <= int(target) <= 0xFFFFFFFF:
+            raise ValueError(f"Connector {end} shape-id is out of range")
+    elif not _ID_RE.fullmatch(target):
+        raise ValueError(f"Invalid connector {end} SVG shape-id {target!r}")
+    if not re.fullmatch(r"[0-9]+", site) or int(site) > 0xFFFFFFFF:
+        raise ValueError(f"Invalid connector {end} site {site!r}, use an unsigned integer")
+    return target, int(site)
+
+
+def _preset_rotation(x, y, width, height, rotate):
+    degrees = _rotation_degrees(rotate)
+    if not degrees:
+        return ""
+    return f"rotate({fmt_num(degrees, 8)} {fmt_num(x + width / 2, 8)} {fmt_num(y + height / 2, 8)})"
+
+
+@dataclass(frozen=True)
+class PresetLayout:
+    """DrawingML layout references in the preset parent's local SVG coordinates."""
+
+    geometry: EvaluatedPresetGeometry
+    transform: str
+    connection_sites_px: tuple[tuple[float, float], ...]
+    text_rect_px: tuple[float, float, float, float] | None = None
+    text_corners_px: tuple[tuple[float, float], ...] = ()
+
+
+def authored_preset_layout(
+    preset: str,
+    frame: tuple[float, float, float, float],
+    *,
+    adjustments: Mapping[str, str],
+    rotate: float | None = None,
+) -> PresetLayout:
+    """Project normalized guides into the parent using only the atom's own center rotation."""
+    from svg_to_pptx.drawingml.utils import parse_transform_matrix, transform_point
+
+    kind = "connector" if preset in CONNECTOR_PRESET_TYPES else "shape"
+    x, y, width, height = _validate_frame(frame, kind, canonicalize=True)
+    geometry = get_preset_registry().evaluate(preset, width, height, adjustments=adjustments)
+    transform = _preset_rotation(x, y, width, height, rotate)
+    matrix = parse_transform_matrix(transform)
+
+    def project(u, v):
+        return transform_point(matrix, x + u, y + v)
+
+    sites = tuple(project(site.position.x, site.position.y) for site in geometry.connections)
+    rect = geometry.text_rectangle
+    if rect is None or kind == "connector":
+        return PresetLayout(geometry, transform, sites)
+    # Check the original extents first. Taking min/max would hide inverted guides (e.g. pie).
+    if not all(math.isfinite(v) and v > 0 for v in (rect.right - rect.left, rect.bottom - rect.top)):
+        return PresetLayout(geometry, transform, sites)
+    corners = (
+        project(rect.left, rect.top), project(rect.right, rect.top),
+        project(rect.right, rect.bottom), project(rect.left, rect.bottom),
+    )
+    if not all(math.isfinite(value) for point in corners for value in point):
+        return PresetLayout(geometry, transform, sites)
+    xs, ys = zip(*corners)
+    left, top = min(xs), min(ys)
+    bounds = (round(left, 2), round(top, 2), round(max(xs) - left, 2), round(max(ys) - top, 2))
+    if not all(math.isfinite(value) for value in bounds) or min(bounds[2:]) <= 0:
+        return PresetLayout(geometry, transform, sites)
+    rounded = tuple((round(u, 2), round(v, 2)) for u, v in corners)
+    return PresetLayout(geometry, transform, sites, bounds, rounded)
 
 
 def render_preset_shape_fragment(
@@ -97,6 +192,9 @@ def render_preset_shape_fragment(
     *,
     adjustments: Mapping[str, str | int | float] | None = None,
     object_kind: str = "shape",
+    fixed_route: bool = False,
+    start_target: tuple[str, int] | None = None,
+    end_target: tuple[str, int] | None = None,
     element_id: str,
     name: str | None = None,
     style: Mapping[str, str] | None = None,
@@ -129,15 +227,10 @@ def render_preset_shape_fragment(
             object_kind,
         )
 
-    x, y, width, height = _validate_frame(frame, object_kind)
+    frame = _validate_frame(frame, object_kind, canonicalize=True)
+    x, y, width, height = frame
     adjustment_values = _normalize_adjustments(adjustments or {})
     _validate_adjustments(preset, adjustment_values)
-    registry.evaluate(
-        preset,
-        width,
-        height,
-        adjustments=adjustment_values,
-    )
     rendered = render_preset_geometry(
         preset,
         Xfrm(x=x, y=y, w=width, h=height),
@@ -146,15 +239,21 @@ def render_preset_shape_fragment(
     if not rendered.paths:
         raise ValueError(f"Preset {preset!r} produced no visible SVG paths")
 
-    frame_text = " ".join(
-        fmt_num(value, 8) for value in (x, y, width, height)
-    )
+    frame_text = " ".join(fmt_num(value, _FRAME_PRECISION) for value in frame)
     semantic_attrs = {
         AUTHORING_ATTR: AUTHORING_VALUE,
         "data-pptx-object": object_kind,
         "data-pptx-prst": preset,
         "data-pptx-frame": frame_text,
     }
+    if fixed_route:
+        _validate_fixed_route(preset, "1")
+        semantic_attrs[FIXED_ROUTE_ATTR] = "1"
+    for end, target in (("start", start_target), ("end", end_target)):
+        if target is not None:
+            semantic_attrs[f"data-pptx-{end}-shape-id"] = target[0]
+            semantic_attrs[f"data-pptx-{end}-site"] = str(target[1])
+            connector_target(semantic_attrs, end)
     if name:
         semantic_attrs["data-pptx-shape-name"] = name
     for guide_name, formula in adjustment_values.items():
@@ -178,20 +277,7 @@ def render_preset_shape_fragment(
         if not _has_visible_stroke(style_attrs):
             raise ValueError("Authored connector requires a visible stroke")
     _validate_gradient_stroke_layers(preset, rendered.paths, style_attrs)
-    rotate_transform: str | None = None
-    if rotate is not None:
-        if isinstance(rotate, bool) or not isinstance(rotate, (int, float)):
-            raise ValueError("rotate must be a finite number of degrees")
-        rotate_deg = float(rotate)
-        if not math.isfinite(rotate_deg):
-            raise ValueError("rotate must be a finite number of degrees")
-        if rotate_deg != 0.0:
-            cx = x + width / 2.0
-            cy = y + height / 2.0
-            rotate_transform = (
-                f"rotate({fmt_num(rotate_deg, 8)} "
-                f"{fmt_num(cx, 8)} {fmt_num(cy, 8)})"
-            )
+    rotate_transform = _preset_rotation(x, y, width, height, rotate)
 
     group_attrs = {
         "id": element_id,
@@ -200,7 +286,7 @@ def render_preset_shape_fragment(
     }
     if filter_ref is not None:
         group_attrs["filter"] = filter_ref
-    if rotate_transform is not None:
+    if rotate_transform:
         group_attrs["transform"] = rotate_transform
     return (
         f'<g{attrs_to_xml(group_attrs)}>\n'
@@ -309,22 +395,16 @@ def render_clip_path_fragment(
                 "DrawingML image clipPath maps geometry relative to the image frame"
             )
 
-    rotate_deg = 0.0
-    if rotate is not None:
-        if isinstance(rotate, bool) or not isinstance(rotate, (int, float)):
-            raise ValueError("rotate must be a finite number of degrees")
-        rotate_deg = float(rotate)
-        if not math.isfinite(rotate_deg):
-            raise ValueError("rotate must be a finite number of degrees")
-        if rotate_deg != 0.0:
-            if frame is not None:
-                cx = frame[0] + frame[2] / 2.0
-                cy = frame[1] + frame[3] / 2.0
-            else:
-                cx = (pre_bx0 + pre_bx1) / 2.0
-                cy = (pre_by0 + pre_by1) / 2.0
-            matrix = parse_transform_matrix(f"rotate({rotate_deg} {cx} {cy})")
-            commands = transform_path_commands(commands, matrix)
+    rotate_deg = _rotation_degrees(rotate)
+    if rotate_deg != 0.0:
+        if frame is not None:
+            cx = frame[0] + frame[2] / 2.0
+            cy = frame[1] + frame[3] / 2.0
+        else:
+            cx = (pre_bx0 + pre_bx1) / 2.0
+            cy = (pre_by0 + pre_by1) / 2.0
+        matrix = parse_transform_matrix(f"rotate({rotate_deg} {cx} {cy})")
+        commands = transform_path_commands(commands, matrix)
 
     # Reparse the final decimal spelling before testing SVG and DrawingML geometry.
     serialized_d = _serialize_normalized_clip_commands(commands)
@@ -376,10 +456,9 @@ def render_preset_clip_path_fragment(
         raise ValueError(
             f"Connector preset {preset!r} cannot be emitted with --as-clip-path"
         )
-    x, y, width, height = _validate_frame(frame, "shape")
+    x, y, width, height = _validate_frame(frame, "shape", canonicalize=True)
     adjustment_values = _normalize_adjustments(adjustments or {})
     _validate_adjustments(preset, adjustment_values)
-    registry.evaluate(preset, width, height, adjustments=adjustment_values)
     rendered = render_preset_geometry(
         preset,
         Xfrm(x=x, y=y, w=width, h=height),
@@ -406,7 +485,7 @@ def render_preset_clip_path_fragment(
 def authored_preset_encoding(group: ET.Element) -> str | None:
     """Return ``compact`` / ``expanded`` for an authored preset group."""
     if (
-        _local_name(group.tag) != "g"
+        not is_svg_element(group, "g")
         or group.get(AUTHORING_ATTR) != AUTHORING_VALUE
     ):
         return None
@@ -425,6 +504,11 @@ def validate_authored_preset_group(group: ET.Element) -> list[str]:
     encoding = authored_preset_encoding(group)
     if encoding is None:
         return []
+    try:
+        for end in ("start", "end"):
+            connector_target(group.attrib, end)
+    except ValueError as exc:
+        return [str(exc)]
     if encoding == "compact":
         return _validate_compact_authored_preset_group(group)
     return _validate_expanded_authored_preset_group(group)
@@ -443,7 +527,7 @@ def _compact_style(group: ET.Element) -> dict[str, str]:
 def _validate_compact_authored_preset_group(group: ET.Element) -> list[str]:
     """Validate the project-canonical compact authored-preset form."""
     errors: list[str] = []
-    if not _is_svg_element(group, "g"):
+    if not is_svg_element(group, "g"):
         return [f'{AUTHORING_ATTR}="{AUTHORING_VALUE}" requires an SVG <g>']
     element_id = group.get("id")
     if element_id is None:
@@ -478,7 +562,7 @@ def _validate_compact_authored_preset_group(group: ET.Element) -> list[str]:
         )
         return errors
     if any(
-        not _is_svg_element(child, "path")
+        not is_svg_element(child, "path", root=group)
         for child in direct_children
     ):
         errors.append(
@@ -511,8 +595,9 @@ def _validate_compact_authored_preset_group(group: ET.Element) -> list[str]:
         )
 
     try:
+        _validate_fixed_route(preset, group.get(FIXED_ROUTE_ATTR))
         frame = _parse_frame(group.get("data-pptx-frame"), object_kind)
-        canonical_frame = " ".join(fmt_num(value, 8) for value in frame)
+        canonical_frame = " ".join(fmt_num(value, _FRAME_PRECISION) for value in frame)
         if group.get("data-pptx-frame") != canonical_frame:
             raise ValueError(
                 "Compact authored preset data-pptx-frame must use the helper's "
@@ -592,7 +677,7 @@ def _validate_expanded_authored_preset_group(group: ET.Element) -> list[str]:
     if group.get(AUTHORING_ATTR) != AUTHORING_VALUE:
         return []
     errors: list[str] = []
-    if not _is_svg_element(group, "g"):
+    if not is_svg_element(group, "g"):
         return [f'{AUTHORING_ATTR}="{AUTHORING_VALUE}" requires an SVG <g>']
     element_id = group.get("id")
     if element_id is None:
@@ -646,9 +731,9 @@ def _validate_expanded_authored_preset_group(group: ET.Element) -> list[str]:
 
     carrier = carriers[0]
     preview = previews[0]
-    if not _is_svg_element(carrier, "path"):
+    if not is_svg_element(carrier, "path", root=group):
         errors.append("Authored preset geometry carrier must be an SVG <path>")
-    if not _is_svg_element(preview, "g"):
+    if not is_svg_element(preview, "g", root=group):
         errors.append("Authored preset geometry preview must be an SVG <g>")
     if carrier.get("visibility") != "hidden":
         errors.append('Authored preset carrier requires visibility="hidden"')
@@ -698,6 +783,7 @@ def _validate_expanded_authored_preset_group(group: ET.Element) -> list[str]:
             f"Authored connector requires a connector preset, got {preset!r}"
         )
     try:
+        _validate_fixed_route(preset, carrier.get(FIXED_ROUTE_ATTR))
         frame = _parse_frame(carrier.get("data-pptx-frame"), object_kind)
         adjustments = {
             name[len(_ADJUSTMENT_PREFIX):]: value
@@ -774,7 +860,7 @@ def validate_authored_preset_tree(root: ET.Element) -> list[str]:
     }
     for element in root.iter():
         authoring = element.get(AUTHORING_ATTR)
-        if authoring is None:
+        if authoring is None or not is_svg_element(element, root=root):
             continue
         tag = _local_name(element.tag)
         label = _element_label(element)
@@ -804,7 +890,7 @@ def validate_authored_preset_tree(root: ET.Element) -> list[str]:
         parent = parents.get(element)
         if (
             parent is None
-            or not _is_svg_element(parent, "g")
+            or not is_svg_element(parent, "g", root=root)
             or parent.get(AUTHORING_ATTR) != AUTHORING_VALUE
         ):
             errors.append(
@@ -823,7 +909,7 @@ def materialize_compact_authored_preset_tree(root: ET.Element) -> int:
     """
     materialized = 0
     for group in list(root.iter()):
-        if authored_preset_encoding(group) != "compact":
+        if not is_svg_element(group, root=root) or authored_preset_encoding(group) != "compact":
             continue
         errors = _validate_compact_authored_preset_group(group)
         if errors:
@@ -879,13 +965,39 @@ def materialize_compact_authored_preset_tree(root: ET.Element) -> int:
     return materialized
 
 
+def _rotation_degrees(rotate: float | None) -> float:
+    if rotate is None:
+        return 0.0
+    if isinstance(rotate, bool) or not isinstance(rotate, (int, float)):
+        raise ValueError("rotate must be a finite number of degrees")
+    try:
+        degrees = float(rotate)
+    except OverflowError as exc:
+        raise ValueError("rotate is outside the DrawingML angle range") from exc
+    if not math.isfinite(degrees * ANGLE_UNIT):
+        raise ValueError("rotate must be finite in DrawingML angle units")
+    return degrees
+
+
+def _to_emu(value: float, label: str) -> int:
+    scaled = value * EMU_PER_PX
+    if not math.isfinite(scaled):
+        raise ValueError(f"{label} is outside the DrawingML EMU range")
+    return round(scaled)
+
+
 def _validate_frame(
     frame: tuple[float, float, float, float],
     object_kind: str,
+    *,
+    canonicalize: bool = False,
 ) -> tuple[float, float, float, float]:
     if len(frame) != 4:
         raise ValueError("frame must contain x, y, width, and height")
-    values = tuple(float(value) for value in frame)
+    try:
+        values = tuple(float(value) for value in frame)
+    except OverflowError as exc:
+        raise ValueError("frame values are outside the DrawingML EMU range") from exc
     if not all(math.isfinite(value) for value in values):
         raise ValueError("frame values must be finite")
     width, height = values[2], values[3]
@@ -896,12 +1008,14 @@ def _validate_frame(
             )
     elif width <= 0 or height <= 0:
         raise ValueError("shape frame width and height must be positive")
-    validate_ooxml_xfrm(
-        round(values[0] * EMU_PER_PX),
-        round(values[1] * EMU_PER_PX),
-        round(width * EMU_PER_PX),
-        round(height * EMU_PER_PX),
-    )
+    if canonicalize:
+        # Regeneration reads this exact decimal spelling. Preserve the supplied
+        # precision when validating existing expanded (legacy) carriers.
+        values = tuple(round(value, _FRAME_PRECISION) for value in values)
+    emus = tuple(_to_emu(value, "frame") for value in values)
+    validate_ooxml_xfrm(*emus)
+    if (width > 0 and emus[2] == 0) or (height > 0 and emus[3] == 0):
+        raise ValueError("Positive frame dimensions must round to at least one DrawingML EMU")
     return values
 
 
@@ -993,7 +1107,7 @@ def _validate_style(
         width = float(normalized["stroke-width"])
         if not math.isfinite(width) or width < 0:
             raise ValueError("stroke-width must be finite and non-negative")
-        validate_ooxml_line_width(round(width * EMU_PER_PX))
+        validate_ooxml_line_width(_to_emu(width, "stroke-width"))
         normalized["stroke-width"] = fmt_num(width, 6)
     if normalized.get("fill", "none") == "none" and "fill-opacity" in normalized:
         raise ValueError("fill-opacity requires a visible fill paint")
@@ -1056,16 +1170,16 @@ def _parse_human_unit_formula(name: str, token: str) -> str | None:
     """Convert '<num>deg' (60000/deg) or '<num>%' (1000/pct) to DrawingML val."""
     deg_match = _DEG_UNIT_RE.fullmatch(token)
     if deg_match is not None:
-        number = float(deg_match.group(1))
+        number = float(deg_match.group(1)) * ANGLE_UNIT
         if not math.isfinite(number):
             raise ValueError(f"Adjustment {name!r} degree value must be finite")
-        return f"val {int(round(number * 60000))}"
+        return f"val {round(number)}"
     pct_match = _PCT_UNIT_RE.fullmatch(token)
     if pct_match is not None:
-        number = float(pct_match.group(1))
+        number = float(pct_match.group(1)) * 1000
         if not math.isfinite(number):
             raise ValueError(f"Adjustment {name!r} percentage value must be finite")
-        return f"val {int(round(number * 1000))}"
+        return f"val {round(number)}"
     lower = token.lower()
     if lower.endswith("deg") or token.endswith("%"):
         raise ValueError(
@@ -1141,12 +1255,15 @@ def _validate_adjustments(
                     )
     if not adjustments:
         return
-    evaluated = registry.evaluate(
-        preset,
-        100000,
-        100000,
-        adjustments=adjustments,
-    )
+    try:
+        evaluated = registry.evaluate(
+            preset,
+            100000,
+            100000,
+            adjustments=adjustments,
+        )
+    except OverflowError as exc:
+        raise ValueError(f"Adjustment for {preset!r} exceeds the numeric range") from exc
     for name, value in evaluated.adjustments.items():
         if name not in adjustments:
             continue
@@ -1238,7 +1355,9 @@ def _is_unexpected_group_attr(name: str, *, compact: bool) -> bool:
         "transform",
         "data-pptx-preview-sha256",
         "data-pptx-shape-name",
+        "data-pptx-alt",
         *_SEMANTIC_ATTRS,
+        *_EDITOR_ANNOTATION_ATTRS,
     }
     if compact:
         allowed.update(_PRESENTATION_ATTRS)
@@ -1258,13 +1377,6 @@ def _carrier_path(paths) -> str:
 
 def _local_name(tag: str) -> str:
     return tag.rsplit("}", 1)[-1]
-
-
-def _is_svg_element(element: ET.Element, local_name: str) -> bool:
-    return element.tag in {
-        local_name,
-        f"{{{_SVG_NAMESPACE}}}{local_name}",
-    }
 
 
 def _element_label(element: ET.Element) -> str:

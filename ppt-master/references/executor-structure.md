@@ -2,7 +2,7 @@
 
 # Executor Shape Composition Grammar
 
-Runtime grammar for Slide-local qualitative relationships built from native editable shapes (not a diagram catalog and unrelated to `pptx_structure.mode: structured`). Loaded in the Executor bundle; apply alongside [`topology-assembly.md`](./topology-assembly.md) on every `topology=yes` page.
+Runtime grammar for Slide-local qualitative relationships built from native editable shapes (not a diagram catalog and unrelated to `pptx_structure.mode: structured`). Loaded in the Executor bundle; apply alongside [`topology-assembly.md`](./topology-assembly.md) whenever spatial geometry carries `Relationships` (`topology=yes`, decided jointly with composition under [`executor-base.md`](./executor-base.md) §2.2).
 
 - **No Structure catalog**: never look up `structure/<key>`; derive geometry from content, §IX `Relationships`, and the active visual system.
 - **Model boundary**: value-driven geometry (including date/duration Gantt bars) routes to `executor-chart.md`; row × column grids route to `executor-table.md`.
@@ -26,7 +26,8 @@ When multiple atoms combine, decide how their topologies interact (shared field,
 
 - **Roles**: `field` (operating region) · `node` (semantic unit/stop/junction) · `spine` (directional scaffold) · `edge` (needed semantic connector) · `label` (attached copy/evidence) · `garnish` (removable accent).
 - **Operations**: `repeat` (matching peers) · `arrange` (order/alignment/rank) · `transform` (meaningful scale/rotation/fill/port change) · `connect` (edge when layout alone is insufficient) · `region` (partition/contain/intersect) · `attach` (bind labels/evidence).
-- **Construction gate**: decide per role whether direct/implicit content or drawn geometry serves best; materialize every drawn shape via [`native-shape-authoring.md`](./native-shape-authoring.md) §§1–2.1 (exact native primitive/preset → compound siblings → Boolean → necessary freeform).
+- **Construction gate** — Decide per role whether direct content, implicit relationships or drawn geometry serves best. Follow [`executor-base.md`](./executor-base.md) §2.2 for `diagram_fragment_svg.py` and §3.0 for native contour selection.
+- **Schematic mechanism diagrams (sparingly)** — Use a minimal editable diagram only for internal physics that photography cannot reveal, such as airflow, structural force paths, circulation or optical flow. Follow [`executor-base.md`](./executor-base.md) §§2.2–3 for drafting and placement or §4 for a prepared custom icon. Use restrained strokes, dashed axes and minimal fills. Never substitute a crude exterior sketch, repeat diagrams by habit or print authoring terms on slides.
 
 ## 3. Construction Order
 

@@ -56,12 +56,12 @@
     "source_sha256": "b78755b7df927451"
   },
   "find-skills": {
-    "description_raw": "description: Helps users discover and install agent skills when they ask questions like \"how do I do X\", \"find a skill for X\", \"is there a skill that can...\", or express interest in extending capabilities. This skill should be used when the user is looking for functionality that might exist as an installable skill.\n",
-    "generated_description_sha": "88580a0beff1ce7b",
+    "description_raw": "description: Helps users discover and install agent skills. Use when the user asks to find or install a skill, or asks whether one exists for a task. Skip ordinary how-to questions that need no new capability.\n",
+    "generated_description_sha": "45691bedb9ebe9dd",
     "generated_openai_sha": "76f052f32e957725",
     "name": "find-skills",
     "openai_raw": null,
-    "source_sha256": "ae20b48793b11f53"
+    "source_sha256": "5e594086dd0c69f8"
   },
   "frontend-design": {
     "description_raw": "description: Guidance for distinctive, intentional visual design when building new UI or reshaping an existing one. Helps with aesthetic direction, typography, and making choices that don't read as templated defaults.\n",
