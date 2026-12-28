@@ -8,6 +8,7 @@ import hashlib
 import io
 import math
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -24,13 +25,18 @@ from pptx_shapes import (
     validate_ooxml_xfrm,
 )
 from pptx_effects import (
+    PICTURE_CONTROLS,
+    SHADOW_ALPHA_ATTR,
+    arch_geometry,
+    picture_effects,
     EFFECT_REASON_ATTR,
     EFFECT_STATUS_ATTR,
     NATIVE_EFFECT_ATTR,
     NATIVE_EFFECT_SHA256_ATTR,
+    NATIVE_PICTURE_3D_ATTRIBUTES,
     preserved_native_effect_xml,
 )
-from hyperlink_contract import svg_hyperlink_href
+from hyperlink_contract import anchor_wrapped_group, svg_hyperlink_href
 from pptx_to_svg.preset_authoring import (
     AUTHORING_ATTR,
     AUTHORING_VALUE,
@@ -45,6 +51,7 @@ from resource_paths import (
 from .connectors import STRAIGHT_PRESETS
 from .context import (
     TEXT_FLOW_PRESERVE,
+    TEXT_FLOW_REFLOW,
     TEXT_FLOW_SPLIT,
     ConvertContext,
     ShapeResult,
@@ -71,6 +78,7 @@ from .text_properties import (
 )
 from .utils import (
     SVG_NS, XLINK_NS, ANGLE_UNIT, FONT_PX_TO_HUNDREDTHS_PT,
+    EMU_PER_PX,
     PROJECT_IMAGE_ASPECT_RATIO_ANCHORS,
     px_to_emu, _f, _get_attr, parse_svg_length,
     svg_length_x, svg_length_y, svg_length_size,
@@ -105,12 +113,12 @@ from .styles import (
 )
 from .paths import (
     PathCommand,
-    clip_contour_bounds,
     normalize_path_commands,
     parse_svg_path,
     parse_svg_points,
     path_commands_to_drawingml,
     quantize_clip_commands,
+    resolve_clip_contour,
     svg_path_to_absolute,
     transform_path_commands,
 )
@@ -718,9 +726,13 @@ def _element_effect_xml(elem: ET.Element, ctx: ConvertContext) -> str:
             if id(target) in ctx.parent_by_id
             else _combined_transform_matrix(ctx, elem.get('transform'))
         )
-        return build_effect_xml(
-            ctx.defs[filt_id], get_element_opacity(elem, ctx), matrix=matrix,
-        )
+        effect = ctx.defs[filt_id]
+        opacity = get_element_opacity(elem, ctx)
+        if effect.get(SHADOW_ALPHA_ATTR) == 'native' and elem.tag.rsplit('}', 1)[-1] == 'image':
+            # Imported picture opacity represents a:blip/a:alphaModFix. The
+            # shadow has its own alpha and only shares ancestor compositing.
+            opacity = ctx.opacity_multiplier
+        return build_effect_xml(effect, opacity, matrix=matrix)
     return preserved_native_effect_xml(elem) or ''
 
 
@@ -2285,9 +2297,8 @@ def _estimate_text_runs_width(
     headroom scales independently with each script segment's typeface and,
     for Latin segments, its uppercase fraction. This keeps mixed-font and
     mixed-script lines from inheriting the most conservative segment's
-    multiplier. Paragraph boxes use this value as a wrapping constraint, so
-    adding headroom there stretches the merged text frame beyond the author's
-    source line width.
+    multiplier. When inferring a wrap boundary from soft-wrapped lines,
+    use raw advances to keep the author's original width constraint.
     """
     if any('_inline_dx' in run for run in runs):
         # A negative dx moves the cursor back; it must not subtract space
@@ -2364,27 +2375,6 @@ def _strip_leading_chars_from_runs(
     return stripped
 
 
-def _take_leading_chars_from_runs(
-    runs: list[dict[str, Any]],
-    char_count: int,
-) -> list[dict[str, Any]]:
-    taken: list[dict[str, Any]] = []
-    remaining = char_count
-    for run in runs:
-        if remaining <= 0:
-            break
-        text = str(run.get('text', ''))
-        if remaining >= len(text):
-            prefix = text
-            remaining -= len(text)
-        else:
-            prefix = text[:remaining]
-            remaining = 0
-        if prefix:
-            taken.append({**run, 'text': prefix})
-    return taken
-
-
 def _extract_text_bullet(
     runs: list[dict[str, Any]],
 ) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
@@ -2397,6 +2387,8 @@ def _extract_text_bullet(
     if first_nonspace and (
         first_nonspace.get(_INLINE_FORMULA_KEY) is not None
         or first_nonspace.get(HYPERLINK_RID_KEY) is not None
+        # DrawingML bullet colors cannot preserve gradient or picture fills.
+        or resolve_url_id(first_nonspace.get('fill_raw', '')) is not None
     ):
         return runs, None
     full_text = ''.join(str(run.get('text', '')) for run in runs)
@@ -2407,8 +2399,7 @@ def _extract_text_bullet(
         return runs, None
 
     marker = match.group('marker')
-    marker_run = _first_nonspace_run(runs) or {}
-    prefix_runs = _take_leading_chars_from_runs(runs, match.end())
+    marker_run = first_nonspace or {}
     replacement_prefix = _TEXT_BULLET_MARKERS.get(marker, marker) + (match.group('space') or ' ')
     replacement_runs = [{**marker_run, 'text': replacement_prefix}] if marker_run else []
     bullet = {
@@ -2416,7 +2407,6 @@ def _extract_text_bullet(
         'fill': marker_run.get('fill'),
         'fill_raw': marker_run.get('fill_raw'),
         'opacity': marker_run.get('opacity'),
-        'source_prefix_width_px': _estimate_text_runs_width(prefix_runs, include_headroom=False),
         'margin_px': max(
             _estimate_text_runs_width(replacement_runs, include_headroom=False),
             8.0,
@@ -2748,6 +2738,15 @@ def _build_text_runs(
     return _normalize_text_run_whitespace(runs)
 
 
+def register_text_image_fill(pattern: ET.Element, ctx: ConvertContext) -> tuple[str, str]:
+    """Bind a visible texture to a new slide-local image relationship."""
+    mode, image = resolve_project_text_image_fill(pattern)
+    source = load_project_image_source(image, ctx.svg_dir, ctx.resource_root)
+    return mode, _register_image_media(
+        ctx, source.img_format, source.img_data, reuse_text_fill=True,
+    )
+
+
 def _build_text_fill_xml(
     fill: str,
     fill_raw: str,
@@ -2770,18 +2769,7 @@ def _build_text_fill_xml(
                 "text",
             )
         if paint_tag == 'pattern':
-            mode, image = resolve_project_text_image_fill(paint)
-            source = load_project_image_source(
-                image,
-                ctx.svg_dir,
-                ctx.resource_root,
-            )
-            r_id = _register_image_media(
-                ctx,
-                source.img_format,
-                source.img_data,
-                reuse_text_fill=True,
-            )
+            mode, r_id = register_text_image_fill(paint, ctx)
             blip_xml = _build_image_blip_xml(r_id, opacity)
             if mode == 'stretch':
                 fill_mode_xml = '<a:stretch><a:fillRect/></a:stretch>'
@@ -3144,15 +3132,20 @@ def convert_text(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
         'stroke_opacity': stroke_opacity,
     }
 
-    # Single-frame modes annotate conservative dy-stacked text with one base
-    # line height. Semantic paragraphs become <a:p>; authored visual rows
-    # either become <a:br/> (preserve) or join for wrapping (reflow).
-    line_height_attr = (
-        elem.get('data-paragraph-line-height')
-        if ctx.text_flow != TEXT_FLOW_SPLIT
-        else None
+    # Split already lowered positioned rows. Imported semantic lines have no
+    # coordinates to split and still need their breaks inside the owning frame.
+    line_height_px = _f(elem.get('data-paragraph-line-height'))
+    if ctx.text_flow == TEXT_FLOW_SPLIT and line_height_px > 0:
+        # A row model has no direct content outside its tspan children.
+        if len(elem) < 2 or (elem.text or '').strip() or any(
+            child.tag != f'{{{SVG_NS}}}tspan' or (child.tail or '').strip() for child in elem
+        ):
+            line_height_px = 0.0
+    preserve_lines = ctx.text_flow == TEXT_FLOW_PRESERVE or (
+        ctx.text_flow == TEXT_FLOW_SPLIT and line_height_px > 0
     )
-    line_height_px = _f(line_height_attr) if line_height_attr is not None else None
+    is_placeholder_carrier = (elem.get('data-pptx-carrier') or '').strip().lower() == 'true'
+    has_exact_frame = elem.get('data-pptx-frame') is not None
     paragraph_runs: list[list[dict[str, Any]]] | None = None
     paragraph_space_before: list[float] = []
     paragraph_bullets: list[dict[str, Any] | None] = []
@@ -3161,15 +3154,15 @@ def convert_text(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
     # has room to wrap text to the SVG's original line widths.
     visual_line_widths: list[float] = []
     visual_line_runs: list[list[dict[str, Any]]] = []
-    if line_height_px is not None and line_height_px > 0:
-        xml_space = resolve_project_xml_space(elem)
-        is_placeholder_carrier = (
-            (elem.get('data-pptx-carrier') or '').strip().lower() == 'true'
+    if line_height_px > 0:
+        from svg_finalize.flatten_tspan import (
+            normalized_break_kind,
+            parse_paragraph_join_space_count,
         )
+
+        xml_space = resolve_project_xml_space(elem)
         preserve_paragraph_headroom = (
-            ctx.text_flow == TEXT_FLOW_PRESERVE
-            and elem.get('data-pptx-frame') is None
-            and not is_placeholder_carrier
+            preserve_lines and not has_exact_frame and not is_placeholder_carrier
         )
         paragraph_runs = []
         for child in elem:
@@ -3193,29 +3186,31 @@ def convert_text(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
                     include_headroom=preserve_paragraph_headroom,
                 )
             )
-            soft_break = child.get('data-paragraph-soft-break') == '1'
-            line_break = child.get('data-paragraph-line-break') == '1'
-            if line_break and paragraph_runs:
+            break_kind = normalized_break_kind(child)
+            if break_kind == 'line' and paragraph_runs:
                 paragraph_runs[-1].append({'_line_break': True})
                 paragraph_runs[-1].extend(line_runs)
-            elif soft_break and paragraph_runs:
-                # Append to the previous paragraph. A Latin line-wrap needs a
-                # space to keep two words apart (SVG used a dy break, not
-                # punctuation); CJK wraps mid-sentence with no inter-character
-                # space, so a joining space there is a spurious artifact.
+            elif break_kind == 'soft' and paragraph_runs:
+                # The composer knows whether wrapping consumed a separator.
+                # Keep the script heuristic for unmarked, hand-authored SVG.
                 prev = paragraph_runs[-1]
                 prev_text = prev[-1]['text'] if prev else ''
                 next_text = line_runs[0]['text']
-                boundary_is_cjk = (
-                    (prev_text and is_cjk_char(prev_text[-1]))
-                    or (next_text and is_cjk_char(next_text[0]))
+                join_count = parse_paragraph_join_space_count(
+                    child.get('data-paragraph-join-space')
                 )
-                if prev and not prev_text.endswith(' ') \
-                        and not next_text.startswith(' ') \
-                        and not boundary_is_cjk:
+                if join_count is not None:
+                    space_count = join_count
+                else:
+                    needs_space = not (
+                        (prev_text and is_cjk_char(prev_text[-1]))
+                        or (next_text and is_cjk_char(next_text[0]))
+                    )
+                    space_count = 1 if needs_space else 0
+                if prev and space_count > 0 and not prev_text.endswith(' ') and not next_text.startswith(' '):
                     joining_space = {
                         **prev[-1],
-                        'text': ' ',
+                        'text': ' ' * space_count,
                         'letter_spacing': 0.0,
                     }
                     joining_space.pop(_INLINE_FORMULA_KEY, None)
@@ -3224,7 +3219,8 @@ def convert_text(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
                     prev.append(joining_space)
                 prev.extend(line_runs)
             else:
-                paragraph_runs.append(line_runs)
+                # Continuations extend the paragraph, never the measured visual row.
+                paragraph_runs.append(line_runs.copy())
                 sb_attr = child.get('data-paragraph-space-before')
                 paragraph_space_before.append(_f(sb_attr) if sb_attr else 0.0)
         if not paragraph_runs:
@@ -3249,9 +3245,6 @@ def convert_text(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
         runs, single_bullet = _extract_text_bullet(runs)
         runs = _coalesce_text_runs(runs, fonts, ctx)
 
-    is_placeholder_carrier = (
-        (elem.get('data-pptx-carrier') or '').strip().lower() == 'true'
-    )
     full_text = ''.join(str(r.get('text', '')) for r in runs) if runs else ''
     if not full_text.strip():
         if not is_placeholder_carrier:
@@ -3323,7 +3316,7 @@ def convert_text(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
     # Ordinary text instead needs PowerPoint's first-line baseline, which is
     # distinct from the glyph bounds used above and by SVG quality checks.
     metrics_baseline = (
-        elem.get('data-pptx-frame') is None
+        not has_exact_frame
         or elem.get('data-pptx-text-baseline') == 'metrics-v1'
     )
     if metrics_baseline and not any(
@@ -3380,11 +3373,34 @@ def convert_text(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
     if reflect_y:
         box_y = 2 * y - box_y - box_h
 
-    visual_box_x = box_x
-    visual_box_y = box_y
-    exact_text_frame = None
-    exact_text_insets: tuple[float, float, float] | None = None
-    if elem.get('data-pptx-frame') is not None:
+    # Only reflow can use the full authored span. The anchor already includes
+    # the context translation and reflection. Local transforms apply below.
+    if (
+        ctx.text_flow == TEXT_FLOW_REFLOW
+        and paragraph_runs is not None
+        and len(visual_line_widths) > 1
+        and not has_exact_frame
+        and not is_placeholder_carrier
+    ):
+        scale = ctx.transform_matrix[0] if use_axis_transform else ctx.scale_x
+        reflow_width = _f(elem.get('data-pptx-reflow-width')) * abs(scale)
+        if not math.isfinite(reflow_width):
+            reflow_width = 0.0
+        # With one paragraph per visual line there is no soft wrap to infer
+        # a width from. Use the measured line envelope without extra padding.
+        if reflow_width < box_w and len(paragraph_runs) == len(visual_line_runs):
+            reflow_width = max(
+                _estimate_bullet_line_width(line, fonts, ctx, include_headroom=True)
+                for line in visual_line_runs
+            )
+        # If even the padded glyphs do not fit, keep their original position.
+        # Snapping a wider box to the anchor could push it past the clipped edge.
+        if reflow_width >= box_w:
+            box_w = reflow_width
+            box_x = x - box_w * {'start': 0, 'middle': 0.5, 'end': 1}[text_anchor]
+
+    left_inset = top_inset = right_inset = 0.0
+    if has_exact_frame:
         _preset, _guides, exact_text_frame = _parse_preset_geometry_metadata(elem)
         if exact_text_frame is None:
             raise ValueError('data-pptx-frame did not resolve to a text frame')
@@ -3406,21 +3422,19 @@ def convert_text(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
             frame_y_1 = ctx_y(raw_frame_y, ctx)
             frame_y_2 = ctx_y(raw_frame_y + raw_frame_h, ctx)
         box_x = min(frame_x_1, frame_x_2)
+        visual_box_y = box_y
         box_y = min(frame_y_1, frame_y_2)
+        top_inset = visual_box_y - box_y
         box_w = abs(frame_x_2 - frame_x_1)
         box_h = abs(frame_y_2 - frame_y_1)
-        top_inset = visual_box_y - box_y
         if text_anchor == 'start':
             left_inset = x - box_x
-            right_inset = 0.0
         elif text_anchor == 'end':
-            left_inset = 0.0
             right_inset = box_x + box_w - x
         else:
             center_delta = x - (box_x + box_w / 2)
             left_inset = max(0.0, center_delta * 2)
             right_inset = max(0.0, -center_delta * 2)
-        exact_text_insets = (left_inset, top_inset, right_inset)
 
     text_transform = elem.get('transform', '')
     text_operations = (
@@ -3569,11 +3583,7 @@ def convert_text(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
 
     off_x = px_to_emu(box_x)
     off_y = px_to_emu(box_y)
-    ext_cx = (
-        px_to_emu(box_w)
-        if exact_text_frame is not None
-        else drawingml_text_frame_width_emu(text_width, font_size)
-    )
+    ext_cx = px_to_emu(box_w)
     ext_cy = px_to_emu(box_h)
     if ext_cx < 1 or ext_cy < 1:
         raise ValueError(
@@ -3583,51 +3593,20 @@ def convert_text(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
     validate_ooxml_xfrm(off_x, off_y, ext_cx, ext_cy)
     validate_text_run_advances(runs)
 
-    # Imported text carriers with data-pptx-frame retain the source shape frame
-    # instead of shrinking to glyph bounds. Reconstruct insets from the SVG
-    # anchor/baseline so the visible text stays at its imported position while
-    # remaining ordinary editable DrawingML text.
-    if exact_text_frame is not None:
-        if exact_text_insets is None:
-            raise ValueError('data-pptx-frame text insets were not resolved')
-        left_inset, top_inset, right_inset = exact_text_insets
-        exact_frame_wrap = (
-            'none' if ctx.text_flow == TEXT_FLOW_PRESERVE else 'square'
-        )
-        body_pr_xml = (
-            f'<a:bodyPr wrap="{exact_frame_wrap}" '
-            f'lIns="{px_to_emu(left_inset)}" '
-            f'tIns="{px_to_emu(top_inset)}" '
-            f'rIns="{px_to_emu(right_inset)}" bIns="0" '
-            'anchor="t" anchorCtr="0">\n<a:noAutofit/>\n</a:bodyPr>'
-        )
-    # Preserve mode keeps authored <a:br/> boundaries and lets an ordinary
-    # generated text box follow later manual edits, such as deleting a break.
-    # Reflow mode keeps the source width fixed as its wrapping constraint.
-    # Exact imported frames above and structured placeholder carriers remain
-    # fixed regardless of text-flow mode.
-    elif paragraph_runs is not None:
-        paragraph_wrap = (
-            'none' if ctx.text_flow == TEXT_FLOW_PRESERVE else 'square'
-        )
-        paragraph_autofit = (
-            '<a:spAutoFit/>'
-            if (
-                ctx.text_flow == TEXT_FLOW_PRESERVE
-                and not is_placeholder_carrier
-            )
-            else '<a:noAutofit/>'
-        )
-        body_pr_xml = (
-            f'<a:bodyPr wrap="{paragraph_wrap}" '
-            'lIns="0" tIns="0" rIns="0" bIns="0" '
-            f'anchor="t" anchorCtr="0">\n{paragraph_autofit}\n</a:bodyPr>'
-        )
-    else:
-        body_pr_xml = (
-            '<a:bodyPr wrap="none" lIns="0" tIns="0" rIns="0" bIns="0" '
-            'anchor="t" anchorCtr="0">\n<a:spAutoFit/>\n</a:bodyPr>'
-        )
+    # Ordinary single lines and preserved paragraphs can grow on edit.
+    # Keep exact imported frames and multiline placeholder carriers fixed.
+    multiline = paragraph_runs is not None
+    wrap = 'square' if not preserve_lines and (has_exact_frame or multiline) else 'none'
+    fixed = has_exact_frame or (multiline and (is_placeholder_carrier or not preserve_lines))
+    autofit = '<a:noAutofit/>' if fixed else '<a:spAutoFit/>'
+    body_pr_xml = (
+        f'<a:bodyPr wrap="{wrap}" lIns="{px_to_emu(left_inset)}" '
+        f'tIns="{px_to_emu(top_inset)}" rIns="{px_to_emu(right_inset)}" bIns="0" '
+        f'anchor="t" anchorCtr="0">\n{autofit}\n</a:bodyPr>'
+    )
+
+    if warp := arch_geometry(elem):
+        body_pr_xml = body_pr_xml.replace(">", ">" + warp, 1)
 
     def _shape_xml(sp_id: int, sp_paragraphs_xml: str) -> str:
         return f'''<p:sp>
@@ -3679,61 +3658,74 @@ def _freeform_clip_commands(shape: ET.Element) -> list[PathCommand]:
     ]
 
 
+@dataclass
+class _ImageClip:
+    """Visible path and tight edges in EMU relative to the original picture frame."""
+
+    commands: Sequence[PathCommand]
+    bounds: tuple[int, int, int, int]
+
+
 def _image_clip_commands_emu(
-    commands: list[PathCommand],
-    img_x: float, img_y: float,
-    img_w: float, img_h: float,
+    shape: ET.Element,
+    frame: tuple[float, float, float, float],
     object_bbox: bool,
-) -> list[PathCommand]:
-    """Quantization can split a contour differently for each image using it."""
+    *,
+    inner_crop: NestedSvgCropSpec | None = None,
+) -> _ImageClip:
+    """Quantize in the displayed viewport, including unit-space nested images."""
+    img_x, img_y, img_w, img_h = frame
     extent = px_to_emu(img_w), px_to_emu(img_h)
     if min(extent) <= 0:
         raise ValueError('clipPath image frame must have positive DrawingML dimensions')
+    tag = shape.tag.rsplit('}', 1)[-1]
+    if tag in {'path', 'polygon'}:
+        commands = _freeform_clip_commands(shape)
+    else:
+        commands = _primitive_clip_to_commands(shape, tag)
+        if not commands:
+            raise ValueError(f'{tag} clip dimensions must be positive')
+
+    if inner_crop is not None:
+        # A viewBox can be a tiny fraction of a pixel in source space. Map it
+        # before EMU rounding so a reimported clip retains its full precision.
+        sx = img_w / inner_crop.view_box_width
+        sy = img_h / inner_crop.view_box_height
+        commands = transform_path_commands(commands, (
+            sx, 0, 0, sy, -inner_crop.view_box_x * sx, -inner_crop.view_box_y * sy,
+        ))
+        img_x = img_y = 0.0
     quantized = quantize_clip_commands(
         commands, (img_x, img_y), object_bbox_emu=extent if object_bbox else None,
     )
-    clip_contour_bounds(
-        quantized,
-        label='DrawingML EMU clipPath',
-        min_area=1.0,
-        frame_extent=extent,
+    visible, bounds = resolve_clip_contour(
+        quantized, label='DrawingML EMU clipPath', min_area=1.0, frame_extent=extent,
     )
-    return quantized
+    left, top, right, bottom = map(round, bounds)
+    left, top = max(0, left), max(0, top)
+    right, bottom = min(extent[0], right), min(extent[1], bottom)
+    if right <= left or bottom <= top:
+        raise ValueError('clipPath has no visible area after DrawingML rounding')
+    return _ImageClip(commands=visible, bounds=(left, top, right, bottom))
 
 
-def _clip_commands_to_geom(
-    commands: list[PathCommand],
-    img_x: float, img_y: float,
-    img_w: float, img_h: float,
-    object_bbox: bool,
-) -> str:
-    """Convert clip path commands to DrawingML custGeom XML.
-
-    Coordinates are transformed relative to the image bounding box so that
-    (img_x, img_y) maps to (0, 0) and (img_x+img_w, img_y+img_h) maps to
-    (w_emu, h_emu).
-    """
-    w_emu = px_to_emu(img_w)
-    h_emu = px_to_emu(img_h)
+def _clip_commands_to_geom(clip: _ImageClip, w_emu: int, h_emu: int) -> str:
+    """Rebase the curve onto the tight picture axes, preserving off-curve controls."""
+    left, top, right, bottom = clip.bounds
+    sx, sy = w_emu / (right - left), h_emu / (bottom - top)
 
     parts: list[str] = []
-    for cmd in _image_clip_commands_emu(commands, img_x, img_y, img_w, img_h, object_bbox):
-        if cmd.cmd == 'M':
-            parts.append(
-                f'<a:moveTo><a:pt x="{cmd.args[0]}" y="{cmd.args[1]}"/></a:moveTo>'
-            )
-        elif cmd.cmd == 'L':
-            parts.append(
-                f'<a:lnTo><a:pt x="{cmd.args[0]}" y="{cmd.args[1]}"/></a:lnTo>'
-            )
-        elif cmd.cmd == 'C':
-            pts = ''.join(
-                f'<a:pt x="{cmd.args[i]}" y="{cmd.args[i + 1]}"/>'
-                for i in range(0, 6, 2)
-            )
-            parts.append(f'<a:cubicBezTo>{pts}</a:cubicBezTo>')
-        elif cmd.cmd == 'Z':
+    tags = {'M': 'moveTo', 'L': 'lnTo', 'C': 'cubicBezTo'}
+    for cmd in clip.commands:
+        if cmd.cmd == 'Z':
             parts.append('<a:close/>')
+            continue
+        tag = tags[cmd.cmd]
+        points = ''.join(
+            f'<a:pt x="{round((x - left) * sx)}" y="{round((y - top) * sy)}"/>'
+            for x, y in zip(cmd.args[::2], cmd.args[1::2])
+        )
+        parts.append(f'<a:{tag}>{points}</a:{tag}>')
 
     path_inner = '\n'.join(parts)
     return f'''<a:custGeom>
@@ -3794,7 +3786,6 @@ def _primitive_clip_covers_full_frame(
     expected_h: float,
     target_w: float,
     target_h: float,
-    object_bbox: bool,
 ) -> bool:
     """Return whether a primitive clip matches the exact full-frame preset."""
     def close(actual: float, expected: float) -> bool:
@@ -3835,9 +3826,7 @@ def _primitive_clip_covers_full_frame(
         return False
     rx, ry = _rect_corner_radii(shape, rect_w, rect_h)
     if rx > 0 or ry > 0:
-        if object_bbox:
-            return close(rx * target_w, ry * target_h)
-        return close(rx, ry)
+        return close(rx * target_w / expected_w, ry * target_h / expected_h)
     return True
 
 
@@ -3875,7 +3864,7 @@ def clip_path_is_noop_plain_rect(
     try:
         full_frame = _primitive_clip_covers_full_frame(
             shape, 'rect', expected_x, expected_y,
-            expected_w, expected_h, frame_w, frame_h, is_obb,
+            expected_w, expected_h, frame_w, frame_h,
         )
         if not full_frame:
             return False
@@ -3966,47 +3955,9 @@ def _clip_preset_geometry_error(
             'width and height must be positive'
         )
     try:
-        object_bbox = clip_units == 'objectBoundingBox'
-        if shape_tag in {'path', 'polygon'}:
-            _image_clip_commands_emu(
-                _freeform_clip_commands(shape), target_x, target_y, target_w, target_h,
-                object_bbox,
-            )
-        elif shape_tag == 'circle':
-            _effective_clip_geometry_length(shape, 'cx', default=0.0)
-            _effective_clip_geometry_length(shape, 'cy', default=0.0)
-            radius = _effective_clip_geometry_length(shape, 'r', default=0.0)
-            if radius <= 0:
-                return f'circle geometry for {target_label} must have positive r'
-            commands = _primitive_clip_to_commands(shape, 'circle')
-            if commands is not None:
-                _image_clip_commands_emu(
-                    commands, target_x, target_y, target_w, target_h, object_bbox,
-                )
-        elif shape_tag == 'ellipse':
-            _effective_clip_geometry_length(shape, 'cx', default=0.0)
-            _effective_clip_geometry_length(shape, 'cy', default=0.0)
-            rx = _effective_clip_geometry_length(shape, 'rx', default=0.0)
-            ry = _effective_clip_geometry_length(shape, 'ry', default=0.0)
-            if rx <= 0 or ry <= 0:
-                return f'ellipse geometry for {target_label} must have positive rx and ry'
-            commands = _primitive_clip_to_commands(shape, 'ellipse')
-            if commands is not None:
-                _image_clip_commands_emu(
-                    commands, target_x, target_y, target_w, target_h, object_bbox,
-                )
-        else:
-            _effective_clip_geometry_length(shape, 'x', default=0.0)
-            _effective_clip_geometry_length(shape, 'y', default=0.0)
-            rect_w = _effective_clip_geometry_length(shape, 'width', default=0.0)
-            rect_h = _effective_clip_geometry_length(shape, 'height', default=0.0)
-            if rect_w <= 0 or rect_h <= 0:
-                return f'rect geometry for {target_label} must have positive width and height'
-            commands = _primitive_clip_to_commands(shape, 'rect')
-            if commands is not None:
-                _image_clip_commands_emu(
-                    commands, target_x, target_y, target_w, target_h, object_bbox,
-                )
+        _image_clip_commands_emu(
+            shape, (target_x, target_y, target_w, target_h), clip_units == 'objectBoundingBox',
+        )
     except ValueError as exc:
         return f'{shape_tag} geometry for {target_label} is invalid: {exc}'
     return None
@@ -4027,76 +3978,12 @@ def _nested_crop_clip_preset_geometry_error(
         )
     try:
         crop = parse_project_nested_svg_crop(wrapper, parent_by_id)
+        _image_clip_commands_emu(
+            shape, (crop.x, crop.y, crop.width, crop.height), False, inner_crop=crop,
+        )
     except ValueError as exc:
         return f'cannot validate nested crop geometry: {exc}'
-
-    shape_tag = shape.tag.rsplit('}', 1)[-1].lower()
-    expected_x = crop.view_box_x
-    expected_y = crop.view_box_y
-    expected_w = crop.view_box_width
-    expected_h = crop.view_box_height
-
-    def close(actual: float, expected: float) -> bool:
-        return math.isclose(actual, expected, rel_tol=1e-9, abs_tol=1e-6)
-
-    try:
-        if shape_tag in {'path', 'polygon'}:
-            _image_clip_commands_emu(
-                _freeform_clip_commands(shape), expected_x, expected_y, expected_w, expected_h, False,
-            )
-            return None
-        if shape_tag == 'circle':
-            cx = _effective_clip_geometry_length(shape, 'cx', default=0.0)
-            cy = _effective_clip_geometry_length(shape, 'cy', default=0.0)
-            radius = _effective_clip_geometry_length(shape, 'r', default=0.0)
-            fits = (
-                close(expected_w, expected_h)
-                and close(cx, expected_x + expected_w / 2.0)
-                and close(cy, expected_y + expected_h / 2.0)
-                and close(radius, expected_w / 2.0)
-            )
-        elif shape_tag == 'ellipse':
-            cx = _effective_clip_geometry_length(shape, 'cx', default=0.0)
-            cy = _effective_clip_geometry_length(shape, 'cy', default=0.0)
-            rx = _effective_clip_geometry_length(shape, 'rx', default=0.0)
-            ry = _effective_clip_geometry_length(shape, 'ry', default=0.0)
-            fits = (
-                close(cx, expected_x + expected_w / 2.0)
-                and close(cy, expected_y + expected_h / 2.0)
-                and close(rx, expected_w / 2.0)
-                and close(ry, expected_h / 2.0)
-            )
-        else:
-            rect_x = _effective_clip_geometry_length(shape, 'x', default=0.0)
-            rect_y = _effective_clip_geometry_length(shape, 'y', default=0.0)
-            rect_w = _effective_clip_geometry_length(shape, 'width', default=0.0)
-            rect_h = _effective_clip_geometry_length(shape, 'height', default=0.0)
-            fits = (
-                close(rect_x, expected_x)
-                and close(rect_y, expected_y)
-                and close(rect_w, expected_w)
-                and close(rect_h, expected_h)
-            )
-            if fits:
-                rx, ry = resolve_project_radii(shape)
-                if rx > 0 or ry > 0:
-                    physical_rx = rx * crop.width / expected_w
-                    physical_ry = ry * crop.height / expected_h
-                    fits = math.isclose(
-                        physical_rx,
-                        physical_ry,
-                        rel_tol=1e-9,
-                        abs_tol=1e-3,
-                    )
-    except ValueError as exc:
-        return f'{shape_tag} geometry for nested crop is invalid: {exc}'
-
-    if fits:
-        return None
-    return (
-        f'{shape_tag} geometry must cover the nested crop viewBox and use '
-        'equal physical corner radii after viewport scaling'
-    )
+    return None
 
 
 def _visible_clip_shapes(
@@ -4244,205 +4131,61 @@ def project_clip_path_errors(root: ET.Element) -> list[str]:
     return sorted(errors)
 
 
+_RECT_GEOMETRY = '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'
+
+
 def _resolve_clip_geometry(
     elem: ET.Element,
     ctx: ConvertContext,
-    raw_x: float, raw_y: float,
-    raw_w: float, raw_h: float,
-) -> str:
-    """Resolve clip-path on an image element to DrawingML geometry XML.
-
-    Supports:
-      - circle / ellipse  → prstGeom ellipse
-      - rect with rx/ry   → prstGeom roundRect
-      - path / polygon     → custGeom
-
-    Args:
-        elem: SVG element bearing a clip-path attribute.
-        ctx:  Conversion context (carries defs).
-        raw_x, raw_y: Image position in SVG space (pre-ctx-transform).
-        raw_w, raw_h: Image dimensions in SVG space (pre-ctx-transform).
-
-    Returns:
-        DrawingML geometry XML string.
-    """
-    DEFAULT = '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'
-
-    clip_ref = elem.get('clip-path', '')
-    if not clip_ref or clip_ref == 'none':
-        return DEFAULT
-
-    clip_id = resolve_url_id(clip_ref)
-    if not clip_id or clip_id not in ctx.defs:
-        return DEFAULT
-
-    clip_elem = ctx.defs[clip_id]
-    clip_tag = clip_elem.tag.replace(f'{{{SVG_NS}}}', '')
-    if clip_tag != 'clipPath':
-        return DEFAULT
+    frame: tuple[float, float, float, float],
+    *,
+    inner_crop: NestedSvgCropSpec | None = None,
+) -> str | _ImageClip:
+    """Keep full-frame presets and resolve all other clips in local picture axes."""
+    clip_id = resolve_url_id(elem.get('clip-path', ''))
+    clip_elem = ctx.defs.get(clip_id)
+    if clip_elem is None or clip_elem.tag != f'{{{SVG_NS}}}clipPath':
+        return _RECT_GEOMETRY
 
     shapes = _visible_clip_shapes(clip_elem, ctx.parent_by_id)
     if not shapes:
-        return DEFAULT
+        return _RECT_GEOMETRY
     if len(shapes) != 1:
         raise ValueError('clipPath must contain exactly one direct supported shape')
     shape = shapes[0]
-
-    shape_tag = shape.tag.replace(f'{{{SVG_NS}}}', '')
-    is_obb = clip_elem.get('clipPathUnits') == 'objectBoundingBox'
-
-    # --- Circle / Ellipse → preset ellipse when full-frame, else custGeom ---
-    expected_x = 0.0 if is_obb else raw_x
-    expected_y = 0.0 if is_obb else raw_y
-    expected_w = 1.0 if is_obb else raw_w
-    expected_h = 1.0 if is_obb else raw_h
-
-    if shape_tag in ('circle', 'ellipse'):
-        try:
-            full_frame = _primitive_clip_covers_full_frame(
-                shape, shape_tag, expected_x, expected_y,
-                expected_w, expected_h, raw_w, raw_h, is_obb,
-            )
-        except ValueError:
-            full_frame = False
-        if full_frame:
-            return '<a:prstGeom prst="ellipse"><a:avLst/></a:prstGeom>'
-        commands = _primitive_clip_to_commands(shape, shape_tag)
-        if not commands:
-            return DEFAULT
-        return _clip_commands_to_geom(
-            commands, raw_x, raw_y, raw_w, raw_h, is_obb,
+    tag = shape.tag.rsplit('}', 1)[-1]
+    object_bbox = clip_elem.get('clipPathUnits') == 'objectBoundingBox'
+    expected = frame
+    if object_bbox:
+        expected = (0.0, 0.0, 1.0, 1.0)
+    elif inner_crop is not None:
+        expected = (
+            inner_crop.view_box_x, inner_crop.view_box_y,
+            inner_crop.view_box_width, inner_crop.view_box_height,
         )
+    _, _, width, height = frame
+    if tag in {'path', 'polygon'} or not _primitive_clip_covers_full_frame(
+        shape, tag, *expected, width, height,
+    ):
+        return _image_clip_commands_emu(shape, frame, object_bbox, inner_crop=inner_crop)
 
-    # --- Rect → preset roundRect/rect when full-frame, else custGeom ---
-    if shape_tag == 'rect':
-        try:
-            full_frame = _primitive_clip_covers_full_frame(
-                shape, 'rect', expected_x, expected_y,
-                expected_w, expected_h, raw_w, raw_h, is_obb,
-            )
-        except ValueError:
-            full_frame = False
-        if not full_frame:
-            commands = _primitive_clip_to_commands(shape, 'rect')
-            if not commands:
-                return DEFAULT
-            return _clip_commands_to_geom(
-                commands, raw_x, raw_y, raw_w, raw_h, is_obb,
-            )
-        rx, ry = _rect_corner_radii(shape, expected_w, expected_h)
-        if not rx or not ry:
-            return DEFAULT  # plain full-frame rect clip is a no-op
-        r = rx * raw_w if is_obb else rx
-        shorter = min(raw_w, raw_h)
-        if shorter <= 0:
-            return DEFAULT
-        adj = int(min(r / (shorter / 2), 1.0) * 50000)
-        return (
-            f'<a:prstGeom prst="roundRect"><a:avLst>'
-            f'<a:gd name="adj" fmla="val {adj}"/>'
-            f'</a:avLst></a:prstGeom>'
-        )
-
-    if shape_tag in {'path', 'polygon'}:
-        return _clip_commands_to_geom(
-            _freeform_clip_commands(shape), raw_x, raw_y, raw_w, raw_h, is_obb,
-        )
-
-    return DEFAULT
+    if tag in {'circle', 'ellipse'}:
+        return '<a:prstGeom prst="ellipse"><a:avLst/></a:prstGeom>'
+    rx, ry = _rect_corner_radii(shape, expected[2], expected[3])
+    if not rx or not ry:
+        return _RECT_GEOMETRY
+    radius = rx * width / expected[2]
+    adj = int(min(radius / (min(width, height) / 2), 1.0) * 50000)
+    return (
+        f'<a:prstGeom prst="roundRect"><a:avLst>'
+        f'<a:gd name="adj" fmla="val {adj}"/>'
+        f'</a:avLst></a:prstGeom>'
+    )
 
 
 # ---------------------------------------------------------------------------
 # image
 # ---------------------------------------------------------------------------
-
-def _picture_xfrm_from_rect(
-    ctx: ConvertContext,
-    x: float,
-    y: float,
-    w: float,
-    h: float,
-) -> tuple[str, int, int, int, int, tuple[int, int, int, int]]:
-    """Build DrawingML xfrm data for a picture rectangle.
-
-    Coordinates ``x``, ``y``, ``w``, ``h`` MUST already be in ctx-resolved
-    space (i.e. callers have applied ``ctx_x`` / ``ctx_w`` upstream). When
-    ``ctx.use_transform_matrix`` is set, raw SVG-space coordinates are
-    expected and the matrix path applies the transform itself.
-    """
-    if ctx.use_transform_matrix:
-        return rect_to_dml_xfrm(x, y, w, h, ctx.transform_matrix)
-
-    off_x = px_to_emu(x)
-    off_y = px_to_emu(y)
-    ext_cx = px_to_emu(w)
-    ext_cy = px_to_emu(h)
-    return '', off_x, off_y, ext_cx, ext_cy, (off_x, off_y, off_x + ext_cx, off_y + ext_cy)
-
-
-def _picture_xfrm_from_svg_rect(
-    ctx: ConvertContext,
-    raw_x: float,
-    raw_y: float,
-    raw_w: float,
-    raw_h: float,
-    resolved_x: float,
-    resolved_y: float,
-    resolved_w: float,
-    resolved_h: float,
-    transform: str | None,
-) -> tuple[str, int, int, int, int, tuple[int, int, int, int]]:
-    """Build picture xfrm data, honoring element-level SVG transforms.
-
-    ``raw_*`` values stay in the element's source SVG coordinate space for
-    matrix decomposition; ``resolved_*`` values are the existing scalar path.
-    """
-    if ctx.use_transform_matrix:
-        matrix = ctx.transform_matrix
-        if transform:
-            matrix = matrix_multiply(matrix, parse_transform_matrix(transform))
-        return rect_to_dml_xfrm(raw_x, raw_y, raw_w, raw_h, matrix)
-
-    if transform:
-        context_matrix = (
-            ctx.scale_x, 0.0,
-            0.0, ctx.scale_y,
-            ctx.translate_x, ctx.translate_y,
-        )
-        matrix = matrix_multiply(context_matrix, parse_transform_matrix(transform))
-        return rect_to_dml_xfrm(raw_x, raw_y, raw_w, raw_h, matrix)
-
-    return _picture_xfrm_from_rect(ctx, resolved_x, resolved_y, resolved_w, resolved_h)
-
-
-def _picture_rendered_frame_size(
-    ctx: ConvertContext,
-    raw_x: float,
-    raw_y: float,
-    raw_w: float,
-    raw_h: float,
-    resolved_x: float,
-    resolved_y: float,
-    resolved_w: float,
-    resolved_h: float,
-    transform: str | None,
-) -> tuple[float, float]:
-    """Return final DrawingML picture-axis lengths in rendered SVG pixels."""
-    _attr, _x, _y, ext_cx, ext_cy, _bounds = _picture_xfrm_from_svg_rect(
-        ctx,
-        raw_x,
-        raw_y,
-        raw_w,
-        raw_h,
-        resolved_x,
-        resolved_y,
-        resolved_w,
-        resolved_h,
-        transform,
-    )
-    emu_per_px = px_to_emu(1.0)
-    return ext_cx / emu_per_px, ext_cy / emu_per_px
-
 
 def _read_svg_image_size(data: bytes) -> tuple[float, float] | None:
     """Read an SVG image's viewport ratio from root dimensions or viewBox."""
@@ -4539,6 +4282,11 @@ def _read_image_size(data: bytes) -> tuple[float | None, float | None]:
         return (None, None)
     try:
         with Image.open(io.BytesIO(data)) as img:
+            # Pillow exposes EMF / placeable WMF bounds without a rasterizer.
+            if "wmf_bbox" in img.info:
+                x0, y0, x1, y1 = img.info["wmf_bbox"]
+                if x1 > x0 and y1 > y0:
+                    return x1 - x0, y1 - y0
             oriented = ImageOps.exif_transpose(img)
             try:
                 return oriented.size
@@ -4977,16 +4725,78 @@ def _resolve_image_meet_fit(
     return (dx, dy, fit_w, fit_h)
 
 
-def _build_image_blip_xml(r_id: str, opacity: float | None) -> str:
-    """Build an image blip with native DrawingML transparency when requested."""
-    if opacity is None:
+_ASVG_EXT_URI = '{96DAC541-7B7A-43D3-8B79-37D633B846F1}'
+_ASVG_NS = 'http://schemas.microsoft.com/office/drawing/2016/SVG/main'
+
+
+def _rasterize_svg_fallback_png(
+    svg_data: bytes,
+    display_w: float,
+    display_h: float,
+) -> bytes | None:
+    """Render a crisp PNG fallback for an embedded SVG blip per Office OOXML spec."""
+    import shutil
+    import subprocess
+    import tempfile
+
+    w = max(1, min(2400, int(round(max(display_w, 1.0) * 2.0))))
+    h = max(1, min(2400, int(round(max(display_h, 1.0) * 2.0))))
+    rsvg = shutil.which('rsvg-convert')
+    if rsvg:
+        try:
+            proc = subprocess.run(
+                [rsvg, '-w', str(w), '-h', str(h), '-f', 'png'],
+                input=svg_data,
+                capture_output=True,
+                timeout=30,
+                check=False,
+            )
+            if proc.returncode == 0 and proc.stdout.startswith(b'\x89PNG\r\n\x1a\n'):
+                return proc.stdout
+        except (OSError, subprocess.SubprocessError):
+            pass
+    try:
+        import cairosvg
+        out = cairosvg.svg2png(bytestring=svg_data, output_width=w, output_height=h)
+        if isinstance(out, bytes) and out.startswith(b'\x89PNG\r\n\x1a\n'):
+            return out
+    except Exception:
+        pass
+    try:
+        from ..pptx_package.media import convert_svg_to_png
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / 'in.svg'
+            dst = Path(tmp) / 'out.png'
+            src.write_bytes(svg_data)
+            if convert_svg_to_png(src, dst, width=w, height=h) and dst.is_file():
+                out = dst.read_bytes()
+                if out.startswith(b'\x89PNG\r\n\x1a\n'):
+                    return out
+    except Exception:
+        pass
+    return None
+
+
+def _build_image_blip_xml(
+    r_id: str,
+    opacity: float | None,
+    *,
+    svg_r_id: str | None = None,
+) -> str:
+    """Build an image blip with optional native transparency and Office svgBlip."""
+    children: list[str] = []
+    if opacity is not None:
+        alpha = quantize_ooxml_alpha(opacity)
+        children.append(f'<a:alphaModFix amt="{alpha}"/>')
+    if svg_r_id is not None:
+        children.append(
+            f'<a:extLst><a:ext uri="{_ASVG_EXT_URI}">'
+            f'<asvg:svgBlip xmlns:asvg="{_ASVG_NS}" r:embed="{svg_r_id}"/>'
+            '</a:ext></a:extLst>'
+        )
+    if not children:
         return f'<a:blip r:embed="{r_id}"/>'
-    alpha = quantize_ooxml_alpha(opacity)
-    return (
-        f'<a:blip r:embed="{r_id}">'
-        f'<a:alphaModFix amt="{alpha}"/>'
-        '</a:blip>'
-    )
+    return f'<a:blip r:embed="{r_id}">{"".join(children)}</a:blip>'
 
 
 def _register_image_media(
@@ -5017,148 +4827,120 @@ def _register_image_media(
     return r_id
 
 
-def convert_image(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
-    """Convert SVG <image> to DrawingML picture element.
+def _clip_picture_frame(
+    frame: tuple[float, float, float, float],
+    clip: _ImageClip,
+    src_rect: tuple[int, int, int, int] | None,
+) -> tuple[tuple[float, float, float, float], tuple[int, int, int, int] | None]:
+    """Crop the local frame and the already visible source window by the same fractions."""
+    x, y, w, h = frame
+    cx, cy = px_to_emu(w), px_to_emu(h)
+    if clip.bounds == (0, 0, cx, cy):
+        return frame, src_rect
 
-    Supports clip-path attribute: when present, the clipPath shape is mapped
-    to DrawingML picture geometry (prstGeom or custGeom) so the image is
-    natively clipped in PowerPoint.
-    """
-    source = load_project_image_source(elem, ctx.svg_dir, ctx.resource_root)
+    def crop_axis(near: int, far: int, start: int, end: int, extent: int) -> tuple[int, int]:
+        # Nested viewBoxes may have signed margins. Keep at least one visible
+        # source unit if the two independently rounded edges would coincide.
+        visible = 100000 - near - far
+        near = min(99999 - far, round(near + visible * start / extent))
+        far = min(99999 - near, round(far + visible * (extent - end) / extent))
+        return near, far
 
-    # Raw coordinates (pre-context-transform) for clip path calculations
-    raw_x = svg_length_x(elem.get('x'), ctx)
-    raw_y = svg_length_y(elem.get('y'), ctx)
-    raw_w = svg_length_x(elem.get('width'), ctx)
-    raw_h = svg_length_y(elem.get('height'), ctx)
+    left, top, right, bottom = clip.bounds
+    l0, t0, r0, b0 = src_rect or (0, 0, 0, 0)
+    l, r = crop_axis(l0, r0, left, right, cx)
+    t, b = crop_axis(t0, b0, top, bottom, cy)
+    tight = (
+        x + w * left / cx, y + h * top / cy,
+        w * (right - left) / cx, h * (bottom - top) / cy,
+    )
+    return tight, (l, t, r, b)
 
-    if ctx.use_transform_matrix:
-        x = raw_x
-        y = raw_y
-        w = raw_w
-        h = raw_h
-    else:
-        x = ctx_x(raw_x, ctx)
-        y = ctx_y(raw_y, ctx)
-        w = ctx_w(raw_w, ctx)
-        h = ctx_h(raw_h, ctx)
 
-    if w <= 0 or h <= 0:
+def convert_image(elem: ET.Element, ctx: ConvertContext) -> ShapeResult:
+    """Convert an SVG image, resolving its clip before the canvas transform."""
+    frame = (
+        svg_length_x(elem.get('x'), ctx),
+        svg_length_y(elem.get('y'), ctx),
+        svg_length_x(elem.get('width'), ctx),
+        svg_length_y(elem.get('height'), ctx),
+    )
+    if min(frame[2:]) <= 0:
         raise ValueError('image width and height must be positive')
+    return _convert_picture(elem, ctx, frame)
 
-    img_format = source.img_format
-    img_data = source.img_data
 
-    transform = elem.get('transform')
-    rendered_w, rendered_h = _picture_rendered_frame_size(
-        ctx,
-        raw_x,
-        raw_y,
-        raw_w,
-        raw_h,
-        x,
-        y,
-        w,
-        h,
-        transform,
+def _convert_picture(
+    elem: ET.Element,
+    ctx: ConvertContext,
+    frame: tuple[float, float, float, float],
+    *,
+    crop: NestedSvgCropSpec | None = None,
+) -> ShapeResult:
+    """Emit ordinary and nested images from one local frame and one source window."""
+    image = crop.image if crop else elem
+    source = load_project_image_source(image, ctx.svg_dir, ctx.resource_root)
+    inner_clip = crop is not None and image.get('clip-path') is not None
+    clip = _resolve_clip_geometry(
+        image if inner_clip else elem, ctx, frame, inner_crop=crop if inner_clip else None,
     )
-    align, mode = parse_project_image_aspect_ratio(
-        elem.get('preserveAspectRatio')
+    meet = False
+    if crop:
+        src_rect = (crop.src_l, crop.src_t, crop.src_r, crop.src_b)
+    else:
+        x, y, w, h = frame
+        align, mode = parse_project_image_aspect_ratio(image.get('preserveAspectRatio'))
+        meet = align != 'none' and mode == 'meet'
+        src_rect = _resolve_image_src_rect_values(image, source.img_data, w, h)
+        if meet and clip == _RECT_GEOMETRY:
+            fit = _resolve_image_meet_fit(image, source.img_data, w, h)
+            if fit is not None:
+                dx, dy, fit_w, fit_h = fit
+                frame = (x + dx, y + dy, fit_w, fit_h)
+        elif meet:
+            # The aspect guard concerns the original viewport, before clipping.
+            img_w, img_h = _read_image_size(source.img_data)
+            if img_w and img_h:
+                mismatch = clipped_meet_error(image, img_w, img_h, w, h)
+                if mismatch:
+                    raise ValueError(mismatch)
+
+    if isinstance(clip, _ImageClip):
+        frame, src_rect = _clip_picture_frame(frame, clip, src_rect)
+
+    # A rotation acts on the new centre. Decompose only after moving the frame.
+    x, y, w, h = frame
+    xfrm_attr, off_x, off_y, ext_cx, ext_cy, bounds_emu = _shape_xfrm_from_svg_rect(
+        ctx, x, y, w, h, ctx_x(x, ctx), ctx_y(y, ctx), ctx_w(w, ctx), ctx_h(h, ctx),
+        elem.get('transform'),
     )
-    src_rect = _resolve_image_src_rect_values(
-        elem,
-        img_data,
-        raw_w,
-        raw_h,
-    )
-    visible_source_fraction = None
-    if align == 'none':
-        visible_source_fraction = (1.0, 1.0)
-    elif mode == 'slice':
-        if src_rect is None:
-            visible_source_fraction = (1.0, 1.0)
-        else:
-            src_l, src_t, src_r, src_b = src_rect
-            visible_source_fraction = (
-                1.0 - (src_l + src_r) / 100000.0,
-                1.0 - (src_t + src_b) / 100000.0,
-            )
+    clip_geom = _clip_commands_to_geom(clip, ext_cx, ext_cy) if isinstance(clip, _ImageClip) else clip
+    visible_source_fraction = None if meet else (1.0, 1.0)
+    if src_rect is not None:
+        l, t, r, b = src_rect
+        visible_source_fraction = ((100000 - l - r) / 100000, (100000 - t - b) / 100000)
     img_data, img_format = _optimize_image_for_pptx(
-        ctx,
-        img_data,
-        img_format,
-        rendered_w,
-        rendered_h,
+        ctx, source.img_data, source.img_format, ext_cx / EMU_PER_PX, ext_cy / EMU_PER_PX,
         visible_source_fraction=visible_source_fraction,
     )
-
-    r_id = _register_image_media(ctx, img_format, img_data)
-
-    # Resolve clip-path → DrawingML geometry
-    clip_geom = _resolve_clip_geometry(elem, ctx, raw_x, raw_y, raw_w, raw_h)
-    effect_xml = _element_effect_xml(elem, ctx)
-
-    # Resolve preserveAspectRatio="<align> slice" as DrawingML crop metadata.
-    # Image optimization only downscales the full source image; it never crops
-    # pixels out of the embedded media.
-    src_rect_xml = _src_rect_xml(src_rect)
-    blip_xml = _build_image_blip_xml(r_id, get_element_opacity(elem, ctx))
-
-    # Resolve preserveAspectRatio="<align> meet" by shrinking the picture
-    # frame to match the image's aspect ratio. Skipped when a real clip-path
-    # produces non-trivial geometry: such clip rectangles are defined against
-    # the original box and would no longer line up after a frame shift.
-    # A clip-path that resolves back to the default rect geometry (e.g. plain
-    # <rect> without rx/ry) is a no-op and must not block meet adjustment.
-    clip_is_noop = clip_geom == '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'
-    if not clip_is_noop and align != 'none' and mode == 'meet':
-        img_w, img_h = _read_image_size(source.img_data)
-        if img_w and img_h:
-            mismatch = clipped_meet_error(elem, img_w, img_h, raw_w, raw_h)
-            if mismatch:
-                raise ValueError(mismatch)
-    meet_fit = None if not clip_is_noop else _resolve_image_meet_fit(elem, img_data, w, h)
-
-    shape_id = _claim_element_shape_id(elem, ctx)
-    if meet_fit is not None:
-        dx, dy, fit_w, fit_h = meet_fit
-        if ctx.use_transform_matrix:
-            raw_fit_x = raw_x + dx
-            raw_fit_y = raw_y + dy
-            raw_fit_w = fit_w
-            raw_fit_h = fit_h
+    svg_r_id: str | None = None
+    if img_format == 'svg':
+        png_fallback = _rasterize_svg_fallback_png(
+            img_data, ext_cx / EMU_PER_PX, ext_cy / EMU_PER_PX,
+        )
+        if png_fallback is not None:
+            r_id = _register_image_media(ctx, 'png', png_fallback)
+            svg_r_id = _register_image_media(ctx, img_format, img_data)
         else:
-            raw_fit_x = raw_x + (dx / ctx.scale_x if ctx.scale_x else dx)
-            raw_fit_y = raw_y + (dy / ctx.scale_y if ctx.scale_y else dy)
-            raw_fit_w = fit_w / ctx.scale_x if ctx.scale_x else fit_w
-            raw_fit_h = fit_h / ctx.scale_y if ctx.scale_y else fit_h
-        xfrm_attr, off_x, off_y, ext_cx, ext_cy, bounds_emu = _picture_xfrm_from_svg_rect(
-            ctx,
-            raw_fit_x,
-            raw_fit_y,
-            raw_fit_w,
-            raw_fit_h,
-            x + dx,
-            y + dy,
-            fit_w,
-            fit_h,
-            transform,
-        )
+            r_id = _register_image_media(ctx, img_format, img_data)
     else:
-        xfrm_attr, off_x, off_y, ext_cx, ext_cy, bounds_emu = _picture_xfrm_from_svg_rect(
-            ctx,
-            raw_x,
-            raw_y,
-            raw_w,
-            raw_h,
-            x,
-            y,
-            w,
-            h,
-            transform,
-        )
-
-    description = shape_description_attr(elem)
+        r_id = _register_image_media(ctx, img_format, img_data)
+    shape_id = _claim_element_shape_id(elem, ctx)
+    effect_xml = _element_effect_xml(elem, ctx)
+    effect_xml = picture_effects(image, effect_xml)
+    src_rect_xml = _src_rect_xml(src_rect)
+    blip_xml = _build_image_blip_xml(r_id, get_element_opacity(image, ctx), svg_r_id=svg_r_id)
+    description = shape_description_attr(image)
     return ShapeResult(xml=f'''<p:pic>
 <p:nvPicPr>
 <p:cNvPr id="{shape_id}" name="{_xml_escape(shape_display_name(elem, f'Image {shape_id}'))}"{description}/>
@@ -5298,6 +5080,8 @@ _NESTED_CROP_OUTER_ATTRIBUTES = frozenset({
     'height',
 })
 _NESTED_CROP_IMAGE_ATTRIBUTES = frozenset({
+    *PICTURE_CONTROLS.values(),
+    *NATIVE_PICTURE_3D_ATTRIBUTES,
     'clip-path',
     'data-pptx-alt',
     'href',
@@ -5554,7 +5338,7 @@ def project_nested_svg_crop_errors(root: ET.Element) -> list[str]:
         invalid_ancestor: ET.Element | None = None
         while ancestor is not None and ancestor is not root:
             if (
-                ancestor.tag != f'{{{SVG_NS}}}g'
+                (ancestor.tag != f'{{{SVG_NS}}}g' and anchor_wrapped_group(ancestor) is None)
                 or ancestor.get('data-pptx-part') is not None
             ):
                 invalid_ancestor = ancestor
@@ -5573,66 +5357,6 @@ def project_nested_svg_crop_errors(root: ET.Element) -> list[str]:
     return sorted(errors)
 
 
-def _resolve_nested_svg_clip_geometry(
-    crop: NestedSvgCropSpec,
-    image_elem: ET.Element,
-    ctx: ConvertContext,
-) -> str:
-    """Resolve a preview-safe inner-image clip into picture geometry."""
-    default = '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'
-    clip_id = resolve_url_id(image_elem.get('clip-path', ''))
-    if not clip_id or clip_id not in ctx.defs:
-        return default
-    clip_elem = ctx.defs[clip_id]
-    shapes = _visible_clip_shapes(clip_elem, ctx.parent_by_id)
-    if not shapes:
-        return default
-    if len(shapes) != 1:
-        raise ValueError('clipPath must contain exactly one direct supported shape')
-    shape = shapes[0]
-    if (
-        clip_elem.get('clipPathUnits', 'userSpaceOnUse')
-        != 'userSpaceOnUse'
-    ):
-        return _resolve_clip_geometry(
-            image_elem,
-            ctx,
-            crop.x,
-            crop.y,
-            crop.width,
-            crop.height,
-        )
-
-    shape_tag = shape.tag.rsplit('}', 1)[-1]
-    if shape_tag == 'rect':
-        rx, ry = _rect_corner_radii(shape, crop.view_box_width, crop.view_box_height)
-        if rx <= 0 and ry <= 0:
-            return default
-        physical_rx = rx * crop.width / crop.view_box_width
-        physical_ry = ry * crop.height / crop.view_box_height
-        if px_to_emu(physical_rx) != px_to_emu(physical_ry):
-            return _build_round_rect_custgeom(crop.width, crop.height, physical_rx, physical_ry)
-        radius = (physical_rx + physical_ry) / 2.0
-        shorter = min(crop.width, crop.height)
-        if shorter <= 0:
-            return default
-        adj = int(min(radius / (shorter / 2.0), 1.0) * 50000)
-        return (
-            f'<a:prstGeom prst="roundRect"><a:avLst>'
-            f'<a:gd name="adj" fmla="val {adj}"/>'
-            f'</a:avLst></a:prstGeom>'
-        )
-
-    return _resolve_clip_geometry(
-        image_elem,
-        ctx,
-        crop.view_box_x,
-        crop.view_box_y,
-        crop.view_box_width,
-        crop.view_box_height,
-    )
-
-
 def convert_nested_svg(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
     """Convert a nested <svg> sprite-crop wrapper to a DrawingML picture.
 
@@ -5649,108 +5373,4 @@ def convert_nested_svg(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | N
     image_elem = crop.image
     if empty_clip_path_reason(image_elem, ctx.defs, ctx.parent_by_id):
         return None
-    source = load_project_image_source(
-        image_elem,
-        ctx.svg_dir,
-        ctx.resource_root,
-    )
-
-    svg_x = crop.x
-    svg_y = crop.y
-    svg_w = crop.width
-    svg_h = crop.height
-
-    if ctx.use_transform_matrix:
-        x = svg_x
-        y = svg_y
-        w = svg_w
-        h = svg_h
-    else:
-        x = ctx_x(svg_x, ctx)
-        y = ctx_y(svg_y, ctx)
-        w = ctx_w(svg_w, ctx)
-        h = ctx_h(svg_h, ctx)
-
-    src_rect_xml = (
-        f'<a:srcRect l="{crop.src_l}" t="{crop.src_t}" '
-        f'r="{crop.src_r}" b="{crop.src_b}"/>'
-    )
-
-    img_format = source.img_format
-    img_data = source.img_data
-
-    transform = elem.get('transform')
-    rendered_w, rendered_h = _picture_rendered_frame_size(
-        ctx,
-        svg_x,
-        svg_y,
-        svg_w,
-        svg_h,
-        x,
-        y,
-        w,
-        h,
-        transform,
-    )
-    img_data, img_format = _optimize_image_for_pptx(
-        ctx,
-        img_data,
-        img_format,
-        rendered_w,
-        rendered_h,
-        visible_source_fraction=(
-            1.0 - (crop.src_l + crop.src_r) / 100000.0,
-            1.0 - (crop.src_t + crop.src_b) / 100000.0,
-        ),
-    )
-
-    r_id = _register_image_media(ctx, img_format, img_data)
-
-    shape_id = _claim_element_shape_id(elem, ctx)
-    xfrm_attr, off_x, off_y, ext_cx, ext_cy, bounds_emu = _picture_xfrm_from_svg_rect(
-        ctx,
-        svg_x,
-        svg_y,
-        svg_w,
-        svg_h,
-        x,
-        y,
-        w,
-        h,
-        transform,
-    )
-    if image_elem.get('clip-path') is not None:
-        clip_geom = _resolve_nested_svg_clip_geometry(crop, image_elem, ctx)
-    else:
-        clip_geom = _resolve_clip_geometry(
-            elem,
-            ctx,
-            svg_x,
-            svg_y,
-            svg_w,
-            svg_h,
-        )
-    effect_xml = _element_effect_xml(elem, ctx)
-    blip_xml = _build_image_blip_xml(
-        r_id,
-        get_element_opacity(image_elem, ctx),
-    )
-
-    description = shape_description_attr(image_elem)
-    return ShapeResult(xml=f'''<p:pic>
-<p:nvPicPr>
-<p:cNvPr id="{shape_id}" name="{_xml_escape(shape_display_name(elem, f'Image {shape_id}'))}"{description}/>
-<p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr>
-<p:nvPr/>
-</p:nvPicPr>
-<p:blipFill>
-{blip_xml}
-{src_rect_xml}<a:stretch><a:fillRect/></a:stretch>
-</p:blipFill>
-<p:spPr>
-<a:xfrm{xfrm_attr}><a:off x="{off_x}" y="{off_y}"/>
-<a:ext cx="{ext_cx}" cy="{ext_cy}"/></a:xfrm>
-{clip_geom}
-{effect_xml}
-</p:spPr>
-</p:pic>''', bounds_emu=bounds_emu)
+    return _convert_picture(elem, ctx, (crop.x, crop.y, crop.width, crop.height), crop=crop)

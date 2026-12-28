@@ -20,11 +20,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
+from contextlib import redirect_stdout
 from pathlib import Path
 from types import ModuleType
 from xml.etree import ElementTree as ET
@@ -46,7 +50,8 @@ from pptx_ooxml.ooxml import (  # noqa: E402
     _remove_author_hidden_shapes,
     _text_containers,
 )
-from slide_roster import sort_slide_paths  # noqa: E402
+from pptx_to_svg.ooxml_loader import _parse_rels  # noqa: E402
+from slide_roster import discover_slide_svgs, sort_slide_paths  # noqa: E402
 
 
 def _slide_title(slide: ET.Element) -> str:
@@ -101,23 +106,94 @@ def _add_bookmarks(pptx: Path, pdf: Path, engine: ModuleType) -> int:
     return len(titles)
 
 
-def _run(command: list[str]) -> None:
-    result = subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=300)
+def _find_soffice() -> str | None:
+    """Prefer PATH, then check the platform's standard LibreOffice installs."""
+    executable = shutil.which("soffice") or shutil.which("libreoffice")
+    if executable:
+        return executable
+    candidates = []
+    if sys.platform == "darwin":
+        binary = "Applications/LibreOffice.app/Contents/MacOS/soffice"
+        candidates = [Path("/") / binary, Path.home() / binary]
+    elif sys.platform == "win32":
+        for name in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
+            root = os.environ.get(name, "").strip()
+            if root:
+                base = Path(root) / "Programs" if name == "LOCALAPPDATA" else Path(root)
+                candidates.append(base / "LibreOffice/program/soffice.exe")
+    return next((str(path) for path in candidates if path.is_file()), None)
+
+
+def _libreoffice_env(work: Path) -> dict[str, str] | None:
+    """Isolate Linux desktop state while keeping HOME for user-installed fonts."""
+    if not sys.platform.startswith("linux"):
+        return None
+    env = os.environ.copy()
+    for key, folder in (
+        ("XDG_CONFIG_HOME", "config"), ("XDG_CACHE_HOME", "cache"), ("XDG_RUNTIME_DIR", "runtime"),
+    ):
+        path = work / folder
+        path.mkdir(mode=0o700, exist_ok=True)
+        env[key] = str(path)
+    return env
+
+
+def _run(command: list[str], *, env: dict[str, str] | None = None) -> None:
+    result = subprocess.run(command, env=env, capture_output=True, text=True, errors="replace", timeout=300)
     if result.returncode:
         detail = (result.stderr or result.stdout).strip()
         raise RuntimeError(f"{command[0]} exited with {result.returncode}: {detail}")
 
 
+def _needs_libreofficekit(soffice: str) -> bool:
+    """Use the selected installation's embedded engine if Linux denies local IPC."""
+    if not sys.platform.startswith("linux"):
+        return False
+    if not Path(soffice).resolve().with_name("libmergedlo.so").is_file():
+        return False
+    try:
+        # Linux autobind leaves no filesystem entry and needs no listener.
+        with socket.socket(socket.AF_UNIX) as probe:
+            probe.bind("")
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
 def _convert(soffice: str, pptx: Path, work: Path, fmt: str) -> Path:
     """Require a fresh result even when LibreOffice reports success without a file."""
-    _run([
-        soffice, "--headless", f"-env:UserInstallation={(work / 'profile').as_uri()}",
-        "--convert-to", fmt, "--outdir", str(work), str(pptx),
-    ])
     path = work / f"{pptx.stem}.{fmt}"
+    if _needs_libreofficekit(soffice):
+        worker = _SCRIPTS_DIR / "pptx_delivery/libreofficekit.py"
+        command = [sys.executable, str(worker), soffice, str(pptx), str(path)]
+    else:
+        command = [
+            soffice, "--headless", f"-env:UserInstallation={(work / 'profile').as_uri()}",
+            "--convert-to", fmt, "--outdir", str(work), str(pptx),
+        ]
+    _run(command, env=_libreoffice_env(work))
     if not path.is_file() or not path.stat().st_size:
         raise RuntimeError(f"LibreOffice produced no {fmt.upper()}. Check that {pptx} opens in Impress.")
     return path
+
+
+def _cleanup_work(work: Path) -> None:
+    """Allow Windows a moment to release LibreOffice's remaining file handles."""
+    for attempt in range(4):
+        try:
+            shutil.rmtree(work)
+            return
+        except FileNotFoundError:
+            return
+        except OSError as exc:
+            if sys.platform != "win32":
+                raise
+            if attempt == 3:
+                print(f"Warning: could not remove preview directory {work}: {exc}", file=sys.stderr)
+                return
+            time.sleep(0.1)
 
 
 def _render_pngs(pdf: Path, dpi: int, engine: ModuleType | None) -> list[Path]:
@@ -137,21 +213,176 @@ def _render_pngs(pdf: Path, dpi: int, engine: ModuleType | None) -> list[Path]:
     return images
 
 
+def _prune_stale_pngs(png_dir: Path, keep: set[Path], *, draft: bool) -> None:
+    """Remove superseded numbered pages, leaving unrelated files in shared directories."""
+    for path in png_dir.glob("slide-*.png"):
+        if path in keep or not path.stem.removeprefix("slide-").isdecimal():
+            continue
+        if path.is_symlink() or not path.is_file():
+            continue
+        if not draft:
+            # Only the draft staging directory is reserved exclusively for previews.
+            with path.open("rb") as stream:
+                if stream.read(8) != b"\x89PNG\r\n\x1a\n":
+                    continue
+        path.unlink()
+
+
+def _chartex_slides(pptx: Path) -> tuple[list[int], int]:
+    """Find linked ChartEx parts in presentation order, independent of part numbers."""
+    with zipfile.ZipFile(pptx) as archive:
+        parts = {
+            name for name in archive.namelist() if name.startswith("ppt/charts/chartEx") and name.endswith(".xml")
+        }
+        if not parts:
+            return [], 0
+        slides = _parse_slide_refs(archive)
+        pages = [
+            slide.index for slide in slides
+            if any(
+                not rel.get("external") and rel["type"].endswith("/chartEx") and rel["target"] in parts
+                for rel in _parse_rels(archive, slide.rels_name).values()
+            )
+        ]
+        return pages, len(slides)
+
+
+def _draft_svgs(pptx: Path, count: int, pages: list[int]) -> dict[int, Path]:
+    """Match the draft to its authoring roster. Never borrow a previous svg_final."""
+    from delivery_artifacts import file_sha256
+    from svg_to_pptx.pptx_package.export_artifacts import _check_fingerprint, _read_json
+    from svg_write_guard import reject_svg_symlinks
+
+    project = pptx.parents[2]
+    source = project / "svg_output"
+    reject_svg_symlinks(source)
+    slides = discover_slide_svgs(source)
+    if len(slides) != count or pages[-1] > count:
+        return {}
+    meta_path = pptx.with_name("draft_meta.json")
+    if meta_path.exists():
+        meta = _read_json(meta_path)
+        if meta.get("svg_dir") != source.name or meta.get("draft_sha256") != file_sha256(pptx):
+            return {}
+        _check_fingerprint(project, meta)
+    return {page: slides[page - 1] for page in pages}
+
+
+def _render_reference(svg: Path, png: Path) -> None:
+    """Inline local assets on a temporary copy, then publish only a valid SVG raster."""
+    from finalize_svg import _process_candidate_directory
+    from resource_paths import SVG_FINAL_CANDIDATE_PREFIX, icon_dir_for_svg
+    from svg_draft import _preview as render_svg
+    from svg_write_guard import reject_svg_symlinks
+
+    reject_svg_symlinks(svg)
+    # A sibling of svg_output keeps relative image links inside the same project.
+    with tempfile.TemporaryDirectory(dir=svg.parent.parent, prefix=SVG_FINAL_CANDIDATE_PREFIX) as tmp:
+        candidate = Path(tmp) / svg.name
+        shutil.copyfile(svg, candidate)
+        with redirect_stdout(sys.stderr):
+            ready = _process_candidate_directory(
+                candidate.parent, options={"embed_icons": True, "align_images": True}, quiet=True,
+                compress=False, max_dimension=None, image_scale=1.0, icons_dir=icon_dir_for_svg(svg),
+            )
+        if not ready:
+            raise ValueError("Could not prepare SVG assets")
+        render_svg(candidate, png, "#FFFFFF", 1.0)
+
+
+def _chartex_preview(pptx: Path, out: Path, png_dir: Path, targets: list[Path], *, draft: bool) -> dict:
+    """Keep SVG references separate from every LibreOffice output and delivery check."""
+    pages, count = _chartex_slides(pptx)
+    directory = out / "chartex_svg"
+    references = []
+    # An explicit output path or a linked directory must never alias a reference.
+    if draft and directory not in (png_dir, *targets) and not directory.is_symlink():
+        try:
+            slides = _draft_svgs(pptx, count, pages) if pages else {}
+        except (ImportError, OSError, RuntimeError, ValueError) as exc:
+            print(f"ChartEx SVG references unavailable: {exc}", file=sys.stderr)
+            slides = {}
+        for page, svg in slides.items():
+            path = directory / f"slide-{page:02d}.png"
+            if path in targets:
+                continue
+            try:
+                _render_reference(svg, path)
+            except (ImportError, OSError, RuntimeError, ValueError, ET.ParseError) as exc:
+                print(f"SVG reference unavailable for slide {page}: {exc}", file=sys.stderr)
+            else:
+                references.append(path)
+        try:
+            _prune_stale_pngs(directory, {*references, *targets}, draft=out == pptx.parent)
+        except OSError as exc:
+            print(f"Could not prune stale SVG references: {exc}", file=sys.stderr)
+    if not pages:
+        return {}
+    note = "LibreOffice Impress cannot render Office 2016+ ChartEx (cx:chart)."
+    if references:
+        folder = "validation/preview/chartex_svg" if out == pptx.parent else str(directory)
+        note += f" Review available SVG references at {folder}/slide-NN.png."
+    if len(references) < len(pages):
+        note += " Review slides without SVG references in PowerPoint."
+    return {
+        "chartex_slides": pages, "chartex_svg_previews": [str(path) for path in references],
+        "chartex_preview_note": note,
+    }
+
+
+def _office_diff(pptx: Path, out: Path, pngs: list[Path], targets: list[Path], reference: Path | bool) -> dict:
+    """Prefer project screenshots, falling back to only this run's LibreOffice PNGs."""
+    try:
+        from powerpoint_diff import compare_with_powerpoint, slide_pngs
+
+        selected = None
+        if reference is True:
+            project = pptx.parent
+            if pptx.match("validation/preview/draft.pptx"):
+                project = pptx.parents[2]
+            elif project.name == "exports":
+                project = project.parent
+            reference = project / ".preview"
+            selected = slide_pngs(reference) if reference.is_dir() else []
+            if not selected:
+                reference, selected = pngs[0].parent, pngs
+        result = compare_with_powerpoint(
+            pptx, reference, out_dir=out / "office_diff", reference_pngs=selected, protected_paths=targets,
+        )
+        return {
+            **{key: value for key, value in result.items() if key != "slides"},
+            "reference_dir": str(reference),
+            "review_slides": [page["slide"] for page in result.get("slides", []) if page["needs_review"]],
+        }
+    except Exception as exc:  # noqa: BLE001 — optional comparison cannot invalidate a saved preview
+        return {"status": "render_failed", "reason": str(exc) or type(exc).__name__}
+
+
 def _preview(args: argparse.Namespace, engine: ModuleType | None) -> dict:
-    pptx = args.pptx.resolve()
+    source = args.pptx.absolute()
+    draft = source.match("validation/preview/draft.pptx")
+    if draft and any(path.is_symlink() for path in (source, source.parent, source.parent.parent)):
+        raise ValueError(f"Use a draft path without symlinks: {source}")
+    pptx = source.resolve()
     if pptx.suffix.lower() != ".pptx" or not pptx.is_file():
         raise ValueError(f"Provide an existing .pptx file: {pptx}")
-    soffice = shutil.which("soffice") or shutil.which("libreoffice")
+    soffice = _find_soffice()
     if not soffice:
         raise RuntimeError("Install LibreOffice Impress and add soffice or libreoffice to PATH.")
 
-    out = (args.out_dir or pptx.with_name(f"{pptx.stem}_preview")).resolve()
-    pdf = (args.pdf or out / f"{pptx.stem}.pdf").resolve()
-    png_dir = (args.png_dir or out / "png").resolve()
-    sheet = (args.contact_sheet or out / "contact_sheet.png").resolve()
+    def resolve_output(path: Path) -> Path:
+        if draft and path.is_symlink():
+            raise ValueError(f"Use a preview output without symlinks: {path}")
+        return path.resolve()
+
+    default_out = pptx.parent if draft else pptx.with_name(f"{pptx.stem}_preview")
+    out = resolve_output(args.out_dir or default_out)
+    pdf = resolve_output(args.pdf or out / f"{pptx.stem}.pdf")
+    png_dir = resolve_output(args.png_dir or out / "png")
+    sheet = resolve_output(args.contact_sheet or out / "contact_sheet.png")
     odp = out / f"{pptx.stem}.odp" if args.odp is True else args.odp
     if odp is not None:
-        odp = odp.resolve()
+        odp = resolve_output(odp)
     targets = [pdf, sheet]
     if odp is not None:
         targets.append(odp)
@@ -177,8 +408,10 @@ def _preview(args: argparse.Namespace, engine: ModuleType | None) -> dict:
                 f"PNG count {len(images)} differs from PDF page count {toc_entries}. Check the rasterizer."
             )
         pngs = [png_dir / f"slide-{i:02d}.png" for i in range(1, len(images) + 1)]
-        if any(path.is_dir() or path.resolve() in (pptx, *targets) for path in pngs):
+        if any(path.is_dir() or resolve_output(path) in (pptx, *targets) for path in pngs):
             raise ValueError("Choose output paths distinct from the numbered PNG files.")
+        if png_dir == out / "png":
+            _prune_stale_pngs(png_dir, {*pngs, *targets}, draft=draft and out == pptx.parent)
         build_contact_sheet(images, sheet, title="Presentation preview")
         png_dir.mkdir(parents=True, exist_ok=True)
         for source, destination in zip(images, pngs):
@@ -188,7 +421,7 @@ def _preview(args: argparse.Namespace, engine: ModuleType | None) -> dict:
             shutil.move(impress, odp)
         rendered.replace(pdf)
     finally:
-        shutil.rmtree(work)
+        _cleanup_work(work)
 
     summary = {
         "pptx": str(pptx), "pdf": str(pdf), "pdf_toc_entries": toc_entries,
@@ -197,6 +430,9 @@ def _preview(args: argparse.Namespace, engine: ModuleType | None) -> dict:
     }
     if odp is not None:
         summary["odp"] = str(odp)
+    summary.update(_chartex_preview(pptx, out, png_dir, targets, draft=draft))
+    if args.office_diff is not None:
+        summary["office_diff"] = _office_diff(pptx, out, pngs, targets, args.office_diff)
     return summary
 
 
@@ -206,7 +442,10 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("pptx", type=Path, help="Finished .pptx presentation.")
-    parser.add_argument("--out-dir", type=Path, help="Default directory (beside PPTX as <stem>_preview).")
+    parser.add_argument(
+        "--out-dir", type=Path,
+        help="Default: beside PPTX as <stem>_preview, or in place for validation/preview/draft.pptx.",
+    )
     parser.add_argument(
         "--pdf", type=Path, nargs="?", metavar="PATH", help="PDF path (default: <out-dir>/<stem>.pdf).",
     )
@@ -221,6 +460,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--dpi", type=int, default=150, help="PNG resolution (default: 150).")
     parser.add_argument("--no-pdf-toc", action="store_true", help="Skip adding slide bookmarks with PyMuPDF.")
+    parser.add_argument(
+        "--office-diff", type=Path, nargs="?", const=True, metavar="REF_DIR",
+        help="Compare PowerPoint with REF_DIR, project .preview or the current LibreOffice PNGs.",
+    )
     parser.add_argument("--json", action="store_true", help="Print a compact JSON summary.")
     return parser
 
@@ -246,8 +489,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"PDF ({summary['pdf_toc_entries']} bookmarks): {summary['pdf']}")
         print(f"PNGs ({summary['png_count']}): {summary['png_dir']}")
         print(f"Contact sheet: {summary['contact_sheet']}")
+        if "chartex_slides" in summary:
+            print(f"Slides {summary['chartex_slides']}: {summary['chartex_preview_note']}")
         if "odp" in summary:
             print(f"ODP: {summary['odp']}")
+        if "office_diff" in summary:
+            diff = summary["office_diff"]
+            print(f"PowerPoint: {diff['status']}", diff.get("reason") or diff.get("out_dir", ""))
     return 0
 
 

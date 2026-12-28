@@ -24,7 +24,7 @@ Official workspaces live in `templates/<kind_dir>/<id>/` with tracked indexes ab
 | Template kind | `brand` / `style` / `layout` / `deck` | Which reusable contract the package owns |
 | Selection source | `library` / `explicit` | Discovery provenance only (index-derived root vs exact unregistered root); no semantic effect |
 | Internal creation strategy | `standard` / `fidelity` / `mirror` | AI-derived Create Layout/Deck implementation (author a compact or broad roster, or materialize validated source facts); persisted for tools, never a user choice |
-| Internal application plan | `template_reuse_scope` plus optional `template_adherence` | Strategist-derived literal, structural, or style-only use and strict/adaptive exporter behavior |
+| Internal application plan | `template_reuse_scope` plus optional `template_adherence` | Guided Mode Strategist (or Quick Mode active context) derives literal, structural, or style-only use and strict/adaptive exporter behavior |
 | PPTX structure | `flat` / `structured` | Plans using template structure compile declared Masters and Layouts; Style-only, style-scope, brand-only, and free design stay Slide-local; a Style beside Layout/Deck never changes the structure plan |
 
 Never use these axes as synonyms or expose them as a mode matrix; a mirror-created deck is an ordinary reusable `deck` and forces no future page count or order.
@@ -63,3 +63,13 @@ See [`VISUALIZATION_TEMPLATE_AUTHORING.md`](./VISUALIZATION_TEMPLATE_AUTHORING.m
 ## Sound Library
 
 [`sounds/`](./sounds/) is selected only through the post-motion pass in [`animations.md`](../references/animations.md) §2.2 ([usage](./sounds/README.md)); it is never a template or planning resource.
+
+## Composition Studies
+
+[`compositions/`](./compositions/) holds built-in geometry and treatment studies (`*.regions.json`) queried by
+`composition_recall.py` and bound via `Slide.study()`. Browse the [studio studies](./compositions/studio.regions.json)
+by family or use a stable study number. The [method index](./compositions/methods.json) groups the business and
+creative studies by reading task. Browse with `composition_recall.py --methods`, then expand a method or group.
+See [composition study lookup](../scripts/docs/svg-pipeline.md#composition-study-lookup)
+for outline previews, direct selection and picture replacement. Personal catalogs from `layout_bank.py learn`
+live under Git-ignored `templates/local/compositions/`.

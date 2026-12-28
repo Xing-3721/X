@@ -2,11 +2,11 @@
 
 # Strategist Image Planning
 
-Always-on Stage-2 rendering-candidate extension plus post-confirmation `design_spec.md §VIII` resource planning.
+Plan upfront image resources for `design_spec.md` §VIII.
 
-**Trigger**: load before every fresh Stage-2 direction set. Author the three `image_strategy` candidates (§2) from [`image-renderings/_index.md`](./image-renderings/_index.md) regardless of `recommend.image_usage`. Confirmed non-`none` activates §§1 & 3; confirmed `none` stops after §2.
+**Trigger** — Follow [`generate-pptx.md`](../workflows/generate-pptx.md) Step 4 after confirmation. A named rendering preset alone needs no specialist load.
 
-**Contract — what this module writes**: one `image_strategy` per Stage-2 direction; §VIII rows only for planned images (`Filename` `.jpg` opaque / `.png` alpha or key / `.gif` animated / `.svg` vector; row grammar in `design_spec_reference.md` §VIII, status enum in [`svg-image-embedding.md`](./svg-image-embedding.md), lock projection in `spec_lock_reference.md` §4 — omit unplaced `Source` / `Illustration Sheet` parents; `Image pattern` never enters the lock). Keep unavailable required assets `Pending` / `Needs-Manual` — never delete or reclassify.
+**Contract — what this module writes**: §VIII rows for planned images (`Filename` `.jpg` opaque / `.png` alpha or key / `.gif` animated / `.svg` vector; row grammar in `design_spec_reference.md` §3, status enum in [`svg-image-embedding.md`](./svg-image-embedding.md), lock projection in `spec_lock_reference.md` §4 — omit unplaced `Source` / `Illustration Sheet` parents; `Image pattern` never enters the lock). Keep unavailable required assets `Pending` / `Needs-Manual` — never delete or reclassify.
 
 ## 1. Proposed and Confirmed Image Plan
 
@@ -17,16 +17,15 @@ Run inside [`strategist.md`](./strategist.md)'s one-pass resource-need scan (`pl
 - **Preparation & registration** — Check [`plan-core.md`](./plan-core.md) §5.1 before locking §VIII. Declare needed `image_treat.py` derivatives (including focal crops), `script` visuals (e.g., `geo_map.py` basemap + overlay coords JSON), `data-pptx-text-image-fill` textures, transparent `slice` sheets and registered RGBA layers (`image-generator.md` §4.4, `#A2-03`) before Step 5.
 - **Intricate native schematics and isometrics** — Note `svg_draft.py` fragments (`fragments/<name>.svg` via `svg_components.json` `"file"`) in §IX per [`plan-core.md`](./plan-core.md) §5.1, never as §VIII `<image>` rows or AI bitmaps.
 
-## 2. AI Image Strategy — Always Propose Three; Lock Only for Confirmed `ai`
+## 2. AI Image Strategy
 
-Project one `image_strategy` into each Stage-2 direction from [`image-renderings/_index.md`](./image-renderings/_index.md) (selected-only reading per `strategist.md` §d), writing `name`, `rendering: custom`, `visual`, `mood` (with a real-world analogy), and non-empty `behavior` in the confirmed UI language. Inherit the direction's deck HEX roles (never write a second image palette). Lock `image_rendering_behavior` (and `image_rendering_references` only when catalog bases are used) only when `ai` is confirmed.
+Apply [`strategist.md`](./strategist.md) §1c to both restricted and open rendering proposals. For `custom`, describe the physical medium and how it uses the deck's color roles. Follow [`image-renderings/_index.md`](./image-renderings/_index.md) §3 for adopted references.
 
-List proposed full-bleed/image-led hero pages in Stage-2 `image_notes`; mark only confirmed hero pages `page_role: hero_page` (default `local`). Reserve `text_policy: embedded` for stable diagram-internal labels or decorative lettering; titles, data, and prose stay native SVG. Keep paper-figure prompt depth per `image-generator.md` §4.2.
+Read the confirmed Stage-2 `image_notes`. Mark only confirmed full-bleed or image-led hero pages `page_role: hero_page` (default `local`). Reserve `text_policy: embedded` for stable diagram-internal labels or decorative lettering; titles, data, and prose stay native SVG. Keep paper-figure prompt depth per `image-generator.md` §4.2.
 
 ## 3. Image Resource List (§VIII)
 
 - **Prepared derivatives**: keep the canonical row and add a deterministic child `.png` (or `.jpg` for an opaque photographic derivative such as `--fit`) with `Reference: Derived from <bare filename>; treatment=<operation>;`. If the original never appears on a slide, mark it `Type: Source` (unplaced, excluded from lock, ≥1 derived child required; [`image-base.md`](./image-base.md) §§1–2).
 - **References**: AI rows state subject + intent + composition (do not repeat locked rendering or HEX); web rows state exact subject, mood, focal/quiet zone, and crop safety (Image_Searcher derives a separate short provider query); `script` rows follow [`plan-core.md`](./plan-core.md) §5.1 scope/data-origin rules and state the visual block's exact subject/region/aspect, generator (`geo_map.py` or `project/scripts/<name>.py`), and for maps the companion `analysis/<name>_coords.json` path (starting at `Status: Pending` until Step 5 renders to `Rendered`). Put stable composition needs (subject/quiet zones, seam/overlap, approximate share) in `Reference` or §IX `Images`.
-- **Prepared-user fast path**: for imported/supplied `provided` assets, use the exact basename, derive `Dimensions`/`Ratio` from EXIF-corrected `Width`/`Height`/`AspectRatio` in `analysis/image_analysis.csv` (not `SourceDisplayRatio`), set `Acquire Via: user` and `Status: Existing`, use `Reference` to state grounded subject facts, integrity needs, and—where verified—visual evidence or focal zones (rather than a generic column-box label), and register any supplied licence terms in `image_sources.json` (`image-base.md` §4).
-- **Image pattern & sizing** — Optionally note the image's visual-role hint as a non-binding Reference without pre-locking rectangular slots; declare any needed pixel derivative or registered layer here before Step 5 (`plan-core.md` §5.1). Derive `Dimensions`/`Ratio` from its intended region on the confirmed canvas.
-- **Crop policy & `text_policy`** — Project the crop policy resolved under [`plan-core.md`](./plan-core.md) §5.1 (`no-crop` or `adaptive`) into §VIII, and set `text_policy` per AI row under [`image-generator.md`](./image-generator.md) §5.
+- **User pool** — Use the compact table in [`design_spec_reference.md`](../templates/design_spec_reference.md) §3 with exact basenames, `Acquire Via: user` and `Status: Existing`. Describe each photo in `Content`. Register supplied licence terms in `image_sources.json` per [`image-base.md`](./image-base.md) §4.
+- **Extended rows** — Follow [`image-base.md`](./image-base.md) §1 for required `Reference` values, including the parent sheet for each `slice`. Use `Type` for sheet, source or illustrated-icon roles. Include `text_policy` and `page_role` for AI images. Local derivatives follow [`plan-core.md`](./plan-core.md) §5.1.

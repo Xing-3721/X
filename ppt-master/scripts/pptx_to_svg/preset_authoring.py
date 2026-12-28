@@ -222,14 +222,11 @@ def render_preset_shape_fragment(
         normalized_filter_id = str(filter_id).strip()
         if _ID_RE.fullmatch(normalized_filter_id) is None:
             raise ValueError(f"Invalid SVG filter id: {filter_id!r}")
-        filter_ref = _validate_filter_reference(
-            f"url(#{normalized_filter_id})",
-            object_kind,
-        )
+        filter_ref = _validate_filter_reference(f"url(#{normalized_filter_id})")
 
     frame = _validate_frame(frame, object_kind, canonicalize=True)
     x, y, width, height = frame
-    adjustment_values = _normalize_adjustments(adjustments or {})
+    adjustment_values = _normalize_adjustments(adjustments)
     _validate_adjustments(preset, adjustment_values)
     rendered = render_preset_geometry(
         preset,
@@ -457,7 +454,7 @@ def render_preset_clip_path_fragment(
             f"Connector preset {preset!r} cannot be emitted with --as-clip-path"
         )
     x, y, width, height = _validate_frame(frame, "shape", canonicalize=True)
-    adjustment_values = _normalize_adjustments(adjustments or {})
+    adjustment_values = _normalize_adjustments(adjustments)
     _validate_adjustments(preset, adjustment_values)
     rendered = render_preset_geometry(
         preset,
@@ -621,7 +618,7 @@ def _validate_compact_authored_preset_group(group: ET.Element) -> list[str]:
             )
         style_attrs = _validate_style(raw_style, rendered.paths)
         _validate_ring_paint(preset, frame, adjustments, style_attrs)
-        _validate_filter_reference(group.get("filter"), object_kind)
+        _validate_filter_reference(group.get("filter"))
         noncanonical_style = sorted(
             name for name, value in style_attrs.items()
             if raw_style.get(name) != value
@@ -802,10 +799,7 @@ def _validate_expanded_authored_preset_group(group: ET.Element) -> list[str]:
             if name in carrier.attrib
         }, rendered.paths)
         _validate_ring_paint(preset, frame, adjustments, style_attrs)
-        filter_ref = _validate_filter_reference(
-            carrier.get("filter"),
-            object_kind,
-        )
+        filter_ref = _validate_filter_reference(carrier.get("filter"))
         if filter_ref is not None:
             style_attrs["filter"] = filter_ref
         if object_kind == "connector":
@@ -929,10 +923,7 @@ def materialize_compact_authored_preset_tree(root: ET.Element) -> int:
             adjustments,
         )
         style_attrs = _validate_style(_compact_style(group), rendered.paths)
-        filter_ref = _validate_filter_reference(
-            group.get("filter"),
-            object_kind,
-        )
+        filter_ref = _validate_filter_reference(group.get("filter"))
         if filter_ref is not None:
             style_attrs["filter"] = filter_ref
         semantic_attrs = {
@@ -1150,15 +1141,10 @@ def _validate_marker_stroke(
         raise ValueError(error)
 
 
-def _validate_filter_reference(
-    raw_filter: str | None,
-    object_kind: str,
-) -> str | None:
+def _validate_filter_reference(raw_filter: str | None) -> str | None:
     """Validate one canonical authored-preset effect reference."""
     if raw_filter is None:
         return None
-    if object_kind != "shape":
-        raise ValueError("Authored preset filters are supported only for shapes")
     if _LOCAL_REF_RE.fullmatch(raw_filter) is None:
         raise ValueError(
             'Authored preset filter must use exact local filter="url(#id)" syntax'
@@ -1190,9 +1176,15 @@ def _parse_human_unit_formula(name: str, token: str) -> str | None:
 
 
 def normalize_preset_adjustments(
-    adjustments: Mapping[str, str | int | float],
+    adjustments: Mapping[str, str | int | float] | None,
 ) -> dict[str, str]:
     """Normalize raw/human-unit preset adjustments into DrawingML formulas."""
+    if adjustments is None:
+        return {}
+    if not isinstance(adjustments, Mapping):
+        raise ValueError(
+            "Preset adjustments must be a mapping of guide names to values (e.g. {'adj': 13000})"
+        )
     normalized: dict[str, str] = {}
     for name, value in adjustments.items():
         if isinstance(value, bool):

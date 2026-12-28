@@ -14,15 +14,15 @@ Visual-led impact. Let imagery, scale, and rhythm carry the message; minimize co
 
 **Reveal structure**: hold back, then reveal (the product, the result, the tagline) for maximum effect.
 
-Titles are short and evocative — a phrase, not a sentence.
+Short, evocative titles can carry the reveal.
 
 ---
 
 ## 2. Page-structure tendencies
 
-- Full-bleed imagery with overlay text; a focal hero number or phrase.
-- Generous negative space around the primary visual relationship.
-- Bold use of the deck's theme color for atmosphere (cover / chapter pages).
+- Let a full-bleed image, a hero number or a phrase lead. Give headlines a quiet field or a soft translucent scrim.
+- Pair continuous negative space with concise copy and strong title-to-body contrast. Use enabled notes for the deeper story.
+- Bold use of the deck's theme or subject-resonant solid color for atmosphere (cover, chapter, or peak thematic pages).
 
 > Hero / full-bleed / breathing-page geometry lives in [`executor-base.md`](../executor-base.md), [`executor-image.md`](../executor-image.md), and [`image-layout-patterns.md`](../image-layout-patterns.md); this mode decides *what each page makes primary*.
 

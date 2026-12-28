@@ -59,6 +59,8 @@ from pathlib import Path
 
 from console_encoding import configure_utf8_stdio
 from config import load_prefixed_env_file, resolve_env_path
+from project_management.image_policy import AI_IMAGE_PATHS, design_image_sources
+from project_management.spec_blocks import project_information
 
 configure_utf8_stdio()
 
@@ -66,6 +68,7 @@ ENV_PATH = resolve_env_path()
 IMAGE_ENV_PREFIXES = (
     "IMAGE_",
     "GEMINI_",
+    "GOOGLE_APPLICATION_CREDENTIALS",
     "OPENAI_",
     "MINIMAX_",
     "STABILITY_",
@@ -101,7 +104,7 @@ BACKEND_REGISTRY = {
         "label": "Google Gemini",
         "default_model": "gemini-nano-banana-3",
         "default_image_size": "1K",
-        "key_hint": "GEMINI_API_KEY",
+        "key_hint": "GEMINI_API_KEY or GEMINI_USE_VERTEXAI=true (ADC / GEMINI_VERTEX_API_KEY)",
         "aliases": ["google"],
     },
     "openai": {
@@ -350,8 +353,13 @@ def _print_backend_resolution() -> None:
 
 
 def _print_backend_list(override: str | None = None) -> None:
-    """Print supported backends grouped by support tier."""
-    print("Supported image backends:\n")
+    """Print resolved Path A status first, then supported backends grouped by tier."""
+    if override:
+        print(f"Resolved backend: {override}")
+        print("Configuration source: --backend")
+    else:
+        _print_backend_resolution()
+    print("\nSupported image backends:\n")
     tiers = ("core", "extended", "experimental")
     for tier in tiers:
         print(f"{tier.upper()}:")
@@ -374,11 +382,6 @@ def _print_backend_list(override: str | None = None) -> None:
             )
         print()
     print("Recommendation: prefer CORE backends for everyday PPT generation.")
-    if override:
-        print(f"Resolved backend: {override}")
-        print("Configuration source: --backend")
-    else:
-        _print_backend_resolution()
 
 
 def _backend_arg(value: str) -> str:
@@ -451,18 +454,6 @@ def _resolve_backend() -> tuple[object, str]:
     sys.exit(1)
 
 
-_AI_IMAGE_PATH_ROW_RE = re.compile(
-    r"^\s*\|\s*AI Image Acquisition Path\s*\|\s*([^|]+?)\s*\|\s*$",
-    re.MULTILINE,
-)
-VALID_AI_IMAGE_ACQUISITION_PATHS = {
-    "api",
-    "auto",
-    "host-native",
-    "manual",
-}
-
-
 def _project_design_spec_for_manifest(manifest_path: str) -> Path | None:
     """Return a project Design Spec for an images/ manifest, when present."""
     path = Path(manifest_path).resolve()
@@ -480,20 +471,14 @@ def _confirmed_image_acquisition_path_for_manifest(
     if design_spec is None:
         return None
     try:
-        text = design_spec.read_text(encoding="utf-8")
-    except OSError:
+        info = project_information(design_spec.read_text(encoding="utf-8-sig"))
+        sources = design_image_sources(info)
+        if "ai" not in sources and "unrestricted" not in sources:
+            return None
+    except (OSError, ValueError):
         return None
-    match = _AI_IMAGE_PATH_ROW_RE.search(text)
-    if not match:
-        return None
-    value = match.group(1).strip().lstrip("`*_ ").strip()
-    token_match = re.match(
-        r"^(host[\s_-]*native|api|auto|manual)(?![A-Za-z0-9_-])",
-        value,
-        re.IGNORECASE,
-    )
-    selected = token_match.group(1) if token_match else value
-    return re.sub(r"[\s_]+", "-", selected.strip().lower())
+    # A token prefix (for example "api / manual") is not explicit consent.
+    return info.get("AI Image Acquisition Path") or None
 
 
 def _guard_confirmed_non_api_path(manifest_path: str) -> None:
@@ -502,9 +487,9 @@ def _guard_confirmed_non_api_path(manifest_path: str) -> None:
     if design_spec is None:
         return
     acquisition_path = _confirmed_image_acquisition_path_for_manifest(manifest_path)
-    if acquisition_path not in VALID_AI_IMAGE_ACQUISITION_PATHS:
-        shown = acquisition_path or "(missing)"
-        valid = ", ".join(sorted(VALID_AI_IMAGE_ACQUISITION_PATHS))
+    if acquisition_path not in AI_IMAGE_PATHS:
+        shown = acquisition_path or "(missing or disallowed by Image Usage)"
+        valid = ", ".join(sorted(AI_IMAGE_PATHS))
         print(
             "Error: project manifest mode requires a valid "
             "AI Image Acquisition Path in design_spec.md §I.\n"
@@ -688,7 +673,8 @@ def load_manifest(path: str) -> dict:
             raise ValueError(f"{prefix} must be an object")
         for field in REQUIRED_ITEM_FIELDS:
             if field not in item:
-                raise ValueError(f"{prefix} missing required field '{field}'")
+                hint = f'. Start new items with "status": "{STATUS_PENDING}".' if field == "status" else ""
+                raise ValueError(f"{prefix} missing required field '{field}'{hint}")
             if not isinstance(item[field], str) or not item[field].strip():
                 raise ValueError(
                     f"{prefix} field '{field}' must be a non-empty string"
@@ -1557,8 +1543,9 @@ def main() -> None:
     parser.add_argument(
         "--manifest", default=None, metavar="IMAGE_PROMPTS_JSON",
         help=(
-            "Path to image_prompts.json. Runs every Pending/Failed item in "
-            "parallel; writes status back to the manifest as each completes."
+            f"Path to image_prompts.json. Each item needs {', '.join(REQUIRED_ITEM_FIELDS)}. "
+            f'Start new items with "status": "{STATUS_PENDING}". Include page_role and text_policy. '
+            "Runs Pending/Failed items in parallel and records each result."
         ),
     )
     parser.add_argument(

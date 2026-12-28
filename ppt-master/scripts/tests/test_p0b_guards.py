@@ -42,6 +42,7 @@ from svg_to_pptx.native_objects.chart_data import (  # noqa: E402
 from svg_to_pptx.native_objects.chart_xml import _chart_xml  # noqa: E402
 from svg_to_pptx.native_objects.marker_status import (  # noqa: E402
     native_marker_status_errors,
+    parse_design_spec_native_ready_by_slide,
 )
 from svg_to_pptx.native_objects.workbook import _minimal_workbook  # noqa: E402
 from svg_to_pptx.pptx_package.cli import (  # noqa: E402
@@ -486,18 +487,53 @@ class PseudoMarkerAndNativeDeliveryGuardTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertIn("data-pptx-chart", stderr.getvalue())
 
-    def test_zero_active_markers_fails_closed_under_native_charts_and_tables(self) -> None:
+    def test_marker_free_native_flag_keeps_standard_export_and_naming(self) -> None:
         cases = (
             (
-                "plain_slide",
+                None,
                 '<text x="100" y="100" font-family="Arial" font-size="24">Plain slide</text>',
             ),
             (
-                "fallback_only_status",
+                "chosen.pptx",
                 '<g id="fb1" data-pptx-replacement-status="unsupported-chart-type">'
                 '<rect x="100" y="100" width="250" height="250" fill="#2563EB"/>'
                 "</g>",
             ),
+        )
+        for output_name, body in cases:
+            with self.subTest(output=output_name), tempfile.TemporaryDirectory() as tmp:
+                project = Path(tmp) / "proj"
+                svg_dir = project / "input"
+                svg_dir.mkdir(parents=True)
+                (svg_dir / "01_slide.svg").write_text(
+                    f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720">{body}</svg>',
+                    encoding="utf-8",
+                )
+                args = [
+                    str(project), "--source", "input", "--native-charts-and-tables",
+                    "--primary-language", "en-US",
+                ]
+                if output_name:
+                    args.extend(["-o", str(project / output_name)])
+                stderr, stdout = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                    rc = export_main(args)
+                self.assertEqual(rc, 0, stderr.getvalue())
+                self.assertIn("found 0 chart/table markers", stderr.getvalue())
+                self.assertNotIn("Warning:", stderr.getvalue())
+                self.assertNotIn("[NATIVE]", stdout.getvalue())
+                if output_name:
+                    output = project / output_name
+                else:
+                    output, = (project / "exports").glob("*.pptx")
+                    self.assertRegex(output.name, r"^proj_\d{8}_\d{6}\.pptx$")
+                self.assertTrue(output.is_file())
+                report_path = project / "validation" / f"{output.stem}.report.json"
+                package = json.loads(report_path.read_text(encoding="utf-8"))["package"]
+                self.assertEqual((package["slides"], package["charts"], package["tables"]), (1, 0, 0))
+
+    def test_declared_but_unreachable_native_markers_fail_closed(self) -> None:
+        cases = (
             (
                 "hidden_display_none",
                 '<g display="none">'
@@ -540,6 +576,31 @@ class PseudoMarkerAndNativeDeliveryGuardTests(unittest.TestCase):
                     ])
                 self.assertEqual(rc, 1, stderr.getvalue())
                 self.assertIn("found 0 visible active", stderr.getvalue())
+
+    def test_invalid_native_markers_never_trigger_noop(self) -> None:
+        for marker, error in (
+            ('<g data-pptx-replace-with="unknown"/>', "unsupported data-pptx-replace-with"),
+            ('<metadata data-pptx-replace-with="chart"/>', "found 0 visible active"),
+            ('<metadata data-pptx-visual-spec="1"/>', "data_visual_svg.py expand"),
+            ('<g data-pptx-replace-with="chart"/>', "requires JSON metadata"),
+            (
+                '<g data-pptx-replace-with="table"><metadata type="application/json">!</metadata></g>',
+                "not valid JSON",
+            ),
+        ):
+            with self.subTest(marker=marker), tempfile.TemporaryDirectory() as tmp:
+                project = Path(tmp)
+                (project / "input").mkdir()
+                (project / "input" / "01.svg").write_text(
+                    f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720">{marker}</svg>', encoding="utf-8",
+                )
+                stderr = io.StringIO()
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(stderr):
+                    rc = export_main([str(project), "--source", "input", "--native-charts-and-tables"])
+                self.assertEqual(rc, 1)
+                self.assertIn(error, stderr.getvalue())
+                self.assertNotIn("no-op", stderr.getvalue())
+                self.assertFalse((project / "exports").exists())
 
     def test_postflight_rejects_zero_delivered_native_objects(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -680,8 +741,8 @@ class PseudoMarkerAndNativeDeliveryGuardTests(unittest.TestCase):
                 + "</svg>",
                 encoding="utf-8",
             )
-            errs_extra = reconcile_design_spec_native_ready(strict_spec, [s_extra])
-            self.assertTrue(any("undeclared active" in e and "extra" in e for e in errs_extra), errs_extra)
+            # Executor-added valid native marker (matching id==name, no =no ban) is permitted.
+            self.assertEqual(reconcile_design_spec_native_ready(strict_spec, [s_extra]), [])
 
             bare_yes_spec = (
                 "## IX. Content Outline\n"
@@ -865,16 +926,16 @@ class PseudoMarkerAndNativeDeliveryGuardTests(unittest.TestCase):
                 "</g></svg>",
                 encoding="utf-8",
             )
-            out_pptx = project / "out.pptx"
             stdout = io.StringIO()
             with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(io.StringIO()):
                 rc = export_main([
                     str(project), "--source", "input", "--native-charts-and-tables",
-                    "-o", str(out_pptx),
                 ])
             self.assertEqual(rc, 0, stdout.getvalue())
             self.assertIn("[NATIVE] charts=1 tables=1 workbooks=1", stdout.getvalue())
-            report_path = project / "validation" / "out.report.json"
+            out_pptx, = (project / "exports").glob("*.pptx")
+            self.assertRegex(out_pptx.name, r"^proj_\d{8}_\d{6}_native_charts_tables\.pptx$")
+            report_path = project / "validation" / f"{out_pptx.stem}.report.json"
             report = json.loads(report_path.read_text(encoding="utf-8"))
             self.assertEqual(report["package"]["charts"], 1)
             self.assertEqual(report["package"]["tables"], 1)
@@ -1860,6 +1921,57 @@ class NativeMarkerCoordinateTests(unittest.TestCase):
 
 
 class NativeReadyCoverageTests(unittest.TestCase):
+    def test_legacy_slide_separators_enforce_yes_and_no(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            chart = Path(tmp) / "01_sales.svg"
+            empty = Path(tmp) / "01_empty.svg"
+            chart.write_text(
+                f'<svg xmlns="{SVG_NS}"><g id="trend" data-pptx-replace-with="chart">'
+                '<metadata type="application/json">{"name":"trend"}</metadata></g></svg>',
+                encoding="utf-8",
+            )
+            empty.write_text(f'<svg xmlns="{SVG_NS}"/>', encoding="utf-8")
+            for heading in ("#### Slide 01：销售", "#### Slide 01 | Sales", "  ### Slide 01 (Sales) ###"):
+                for flag, good, bad in (("yes", chart, empty), ("no", empty, chart)):
+                    with self.subTest(heading=heading, flag=flag):
+                        spec = f"## IX. Content Outline\n{heading}\n- **Native-ready**: trend={flag}\n"
+                        self.assertEqual(reconcile_design_spec_native_ready(spec, [good]), [])
+                        errors = reconcile_design_spec_native_ready(spec, [bad])
+                        self.assertEqual(len(errors), 1, errors)
+                        self.assertIn("Slide 01", errors[0])
+                        self.assertIn("trend", errors[0])
+
+    def test_versioned_outline_keeps_legacy_looking_subheading_on_its_parent_slide(self) -> None:
+        spec = (
+            "<!-- ppt-master-schema: design-spec/v1 -->\n## IX. Content Outline\n"
+            "#### Slide 01 - Heading\n##### Slide 02 | Review\n- **Native-ready**: trend=no\n"
+            "#### Slide 02 - Result\n- **Native-ready**: total=yes\n"
+        )
+        declarations = parse_design_spec_native_ready_by_slide(spec)
+        self.assertEqual(declarations[1]["no_keys"], ["trend"])
+        self.assertEqual(declarations[2]["no_keys"], [])
+        self.assertEqual(declarations[2]["yes_keys"], ["total"])
+
+    def test_legacy_outline_ignores_examples_parts_and_open_plans(self) -> None:
+        spec = (
+            "~~~md\n## IX. Content Outline\n#### Slide 01\n- **Native-ready**: example=yes\n~~~\n"
+            "  ## IX. Content Outline ##\n  #### Slide 02 | Sales\n- **Native-ready**: trend=yes\n"
+            "```md\n- **Native-ready**: sample=yes\n#### Slide 03\n- **Native-ready**: fake=yes\n```\n"
+            "### Next part\n- **Native-ready**: part=yes\n"
+            "  ## X. Speaker Notes\n#### Slide 04\n- **Native-ready**: notes=yes\n"
+        )
+        self.assertEqual(parse_design_spec_native_ready(spec), (["trend"], False))
+        errors = reconcile_design_spec_native_ready(spec, [])
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("Slide 02", errors[0])
+        for open_spec in (
+            spec.replace("Outline ##", "Outline (Reference) ##"),
+            "  ## I. Project Information ##\n- **Outline Mode**: unrestricted\n" + spec,
+        ):
+            with self.subTest(open_spec=open_spec):
+                self.assertEqual(parse_design_spec_native_ready(open_spec), ([], False))
+                self.assertEqual(reconcile_design_spec_native_ready(open_spec, []), [])
+
     def test_all_files_must_match_the_slide_declarations_and_marker_identity(self) -> None:
         outline = "## IX. Content Outline\n#### Slide 01 - Revenue\n"
         named = outline + "- **Native-ready**: rev=yes\n"
@@ -1879,8 +1991,7 @@ class NativeReadyCoverageTests(unittest.TestCase):
             self.assertEqual(reconcile_design_spec_native_ready(bare, [first]), [])
             self.assertEqual(reconcile_design_spec_native_ready("## VIII. Notes", [first]), [])
             for files in ([first, second], [second, first]):
-                errors = reconcile_design_spec_native_ready(named, files)
-                self.assertTrue(any("undeclared active" in e and "cost" in e and "01_b.svg" in e for e in errors))
+                self.assertEqual(reconcile_design_spec_native_ready(named, files), [])
                 self.assertTrue(any("exactly 1" in e for e in reconcile_design_spec_native_ready(bare, files)))
             duplicate = slide("slide_01.svg", "rev", "rev")
             self.assertTrue(any("expected exactly 1" in e for e in reconcile_design_spec_native_ready(
@@ -1892,8 +2003,10 @@ class NativeReadyCoverageTests(unittest.TestCase):
                 self.assertTrue(any("identity disagrees" in e for e in errors), errors)
             for filename in ("01.svg", "02.svg", "unnumbered.svg"):
                 undeclared = slide(filename, "cost", "cost")
-                errors = reconcile_design_spec_native_ready(outline, [undeclared])
-                self.assertTrue(any("undeclared active" in e and filename in e for e in errors), errors)
+                self.assertEqual(reconcile_design_spec_native_ready(outline, [undeclared]), [])
+                bad_undeclared = slide(filename, "cost", "other")
+                errors = reconcile_design_spec_native_ready(outline, [bad_undeclared])
+                self.assertTrue(any("identity disagrees" in e and filename in e for e in errors), errors)
 
 
 if __name__ == "__main__":
