@@ -295,6 +295,14 @@
     "openai_raw": "interface:\n  display_name: \"Nature Writing\"\n  short_description: \"Draft manuscripts and initial-submission materials\"\n  default_prompt: \"Use $nature-writing to draft a Nature-style manuscript section or initial-submission package from these materials.\"\n",
     "source_sha256": "b44ceedc84548297"
   },
+  "origin-sci-pipeline": {
+    "description_raw": "description: OriginPro plotting (v9.7): CSV/Excel to editable .opju/.opj, EMF-free cross-OPJU compose & plot-frame alignment, export-compose/sync-layout round-trip, journal TIFF/PDF & PowerPoint OLE/LayoutPage, smart propose, .otpu/.oth reuse, safe D1-D6 edits & offline previews. 触发词：科研绘图、论文出图、OriginPro、.opju、PPT导出、跨OPJU组图、拼版、模板复用、统计显著性、XPS/Raman/XRD/FTIR/EIS/生存曲线/火山图。\n",
+    "generated_description_sha": "9667492826cdb76d",
+    "generated_openai_sha": "3809e8b7a4f0bfb4",
+    "name": "origin-sci-pipeline",
+    "openai_raw": null,
+    "source_sha256": "487f6094b91d04d6"
+  },
   "ponytail": {
     "description_raw": "description: >\n  Lazy senior dev mode: the smallest change that fully solves the task, and a\n  reply a busy human understands in one read. Use on any coding task (writing,\n  fixing, refactoring, reviewing, choosing dependencies) and when the user says\n  \"ponytail\", \"be lazy\", \"simplest solution\", \"yagni\", or complains about\n  over-engineering or bloat. Levels: lite, full (default), ultra.\n",
     "generated_description_sha": "9cfb237168068f2d",

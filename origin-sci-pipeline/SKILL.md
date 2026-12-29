@@ -1,6 +1,6 @@
 ---
 name: origin-sci-pipeline
-description: OriginPro plotting (v9.7): CSV/Excel to editable .opju/.opj, EMF-free cross-OPJU compose & plot-frame alignment, export-compose/sync-layout round-trip, journal TIFF/PDF & PowerPoint OLE/LayoutPage, smart propose, .otpu/.oth reuse, safe D1-D6 edits & offline previews. 触发词：科研绘图、论文出图、OriginPro、.opju、PPT导出、跨OPJU组图、拼版、模板复用、统计显著性、XPS/Raman/XRD/FTIR/EIS/生存曲线/火山图。
+description: "OriginPro 原生科研绘图与组图流水线：支持 CSV/Excel 转可编辑 .opju、无 EMF 跨 OPJU 拼版与画框对齐、.otpu/.oth 模板复用、顶刊 TIFF/PDF 及 PPT 导出与安全局部编辑。 OriginPro plotting (v9.7): CSV/Excel to editable .opju/.opj, EMF-free cross-OPJU compose & plot-frame alignment, export-compose/sync-layout round-trip, journal TIFF/PDF & PowerPoint OLE/LayoutPage, smart propose, .otpu/.oth reuse, safe D1-D6 edits & offline previews. 触发词：科研绘图、论文出图、OriginPro、.opju、PPT导出、跨OPJU组图、拼版、模板复用、统计显著性、XPS/Raman/XRD/FTIR/EIS/生存曲线/火山图。"
 ---
 
 # OriginSci v9.7 — 3-Step Golden Path (三步快速出图)
