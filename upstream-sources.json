@@ -221,6 +221,17 @@
       "exclude": [],
       "enabled": true,
       "note": "Syncs only SKILL.md from wrong-nebula/sculta (skips Rust crates and benchmark assets)."
+    },
+    {
+      "id": "origin-sci-pipeline",
+      "repo": "Jakiewbe/Origin-Sci-pipeline-Skills",
+      "branch": "main",
+      "mode": "single_skill",
+      "source_path": "skills/origin-sci-pipeline",
+      "target": "origin-sci-pipeline",
+      "exclude": [],
+      "enabled": true,
+      "note": "Syncs skills/origin-sci-pipeline (OriginPro native plotting, template reuse, cross-OPJU composition)."
     }
   ]
 }

@@ -187,6 +187,17 @@ class ApplyTests(Base):
         self.run_main()
         self.assertEqual(self.fm("folded/SKILL.md")["description"], "折叠：说明 English line one, line TWO: with colon.")
 
+    def test_unquoted_colon_in_upstream_description(self) -> None:
+        colon_md = "---\nname: colon\ndescription: Tool (v1): does A: B.\n---\nBody\n"
+        (self.root / "colon").mkdir()
+        (self.root / "colon" / "SKILL.md").write_bytes(colon_md.encode("utf-8"))
+        cfg = yaml.safe_load(self.cfg_path.read_text(encoding="utf-8"))
+        cfg["skills"]["colon"] = {"name": "colon", "description_zh": "冒号测试。"}
+        self.set_cfg(cfg)
+        self.assertEqual(self.run_main(), 0)
+        self.assertEqual(self.fm("colon/SKILL.md")["description"], "冒号测试。 Tool (v1): does A: B.")
+        self.assertEqual(self.run_main("--check"), 0)
+
 
 class ValidationTests(Base):
     def expect_error(self) -> None:

@@ -163,15 +163,31 @@ def replace_description_raw(text: str, new_raw: str) -> str:
     return fm.bom + "".join(lines)
 
 
+def _safe_load_fm_yaml(raw_yaml: str):
+    try:
+        return yaml.safe_load(raw_yaml)
+    except yaml.YAMLError:
+        # Fallback for upstream SKILL.md frontmatter where an unquoted
+        # single-line scalar contains ": " (e.g. `description: Foo (v1): bar`).
+        fixed: list[str] = []
+        for ln in raw_yaml.splitlines(keepends=True):
+            m = re.match(r"^([A-Za-z0-9_-]+:)([ \t]+)(.+?)(\r?\n?)$", ln)
+            if m and not m.group(3).startswith(('"', "'", "|", ">", "[", "{")) and ": " in m.group(3):
+                fixed.append(f"{m.group(1)}{m.group(2)}{yq(m.group(3))}{m.group(4)}")
+            else:
+                fixed.append(ln)
+        return yaml.safe_load("".join(fixed))
+
+
 def parse_fm(text: str) -> dict:
-    data = yaml.safe_load(split_frontmatter(text).fm_text) or {}
+    data = _safe_load_fm_yaml(split_frontmatter(text).fm_text) or {}
     if not isinstance(data, dict):
         raise LocalizeError("frontmatter is not a mapping")
     return data
 
 
 def raw_value(raw_block: str) -> str:
-    data = yaml.safe_load(raw_block)
+    data = _safe_load_fm_yaml(raw_block)
     value = data.get("description") if isinstance(data, dict) else None
     if not isinstance(value, str):
         raise LocalizeError("description is not a string")

@@ -249,6 +249,13 @@ skills:
     display_name: "Nature 论文起草与投稿"
     short_description: "基于作者证据起草论文章节、重构论证与首次投稿材料"
 
+  origin-sci-pipeline:
+    name: origin-sci-pipeline
+    description_zh: "OriginPro 原生科研绘图与组图流水线：支持 CSV/Excel 转可编辑 .opju、无 EMF 跨 OPJU 拼版与画框对齐、.otpu/.oth 模板复用、顶刊 TIFF/PDF 及 PPT 导出与安全局部编辑。"
+    display_name: "OriginPro 科研绘图流水线"
+    short_description: "OriginPro 原生出图、模板复用、跨 OPJU 拼版与顶刊导出"
+    create_openai_yaml: true
+
   ponytail:
     name: ponytail
     description_zh: "极简资深开发模式（Ponytail）：用最少的新增代码完整解决问题，拒绝过度设计与冗余抽象，并用简短清晰的方式汇报结果。"
